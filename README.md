@@ -247,6 +247,12 @@ Ohne Fenster nur den Overlay-Server starten (zum Testen): `CyberGiveaway --headl
 | 0.0.2 | EVE-Porträt mit Charaktername und Tickern im Gewinner-Banner und im Programmfenster; Charakter-IDs werden über ESI ergänzt; Namensschutz im Overlay als Schalter |
 | 0.0.1 | Erste Rust-Version: Matrix-Run im Shadowrun-Stil, neues Overlay, Verlauf-Tab, einstellbare Run-Dauer und Decker-Name |
 
+## Lizenz
+
+Copyright (C) 2026 areadox
+
+Cyber Giveaway ist freie Software: Sie dürfen es unter den Bedingungen der **GNU General Public License, Version 3** oder (nach Ihrer Wahl) jeder späteren Version weitergeben und verändern – auch gewerblich. Wer eine veränderte Version weitergibt, muss deren Quellcode ebenfalls unter der GPL offenlegen. Cyber Giveaway wird ohne jede Gewährleistung bereitgestellt. Den vollständigen Text finden Sie in [LICENSE](LICENSE).
+
 ## English
 
 Cyber Giveaway is a Twitch giveaway tool with an OBS overlay. Viewers enter with a chat command; the draw plays out as a small game in the overlay (Shadowrun matrix run, EVE data site, Palia-style treasure hunt, WoW-style riddle vault or anime boss fight, depending on the theme).
@@ -261,3 +267,9 @@ Cyber Giveaway is a Twitch giveaway tool with an OBS overlay. Viewers enter with
 - **Game names:** `!eve Name` links an EVE character (portrait, corp and alliance via ESI), `!wow Name-Realm` a WoW character (via the Blizzard API), further games can be added under Settings → Chat & games.
 - **Custom themes:** copy `themes/_vorlage` next to the .exe; `theme.json` holds the German texts, `theme.en.json` the English ones. See `themes/README.txt`.
 - **Updates:** the program checks GitHub for new versions and can update itself (Settings → Updates or the dock).
+
+### License
+
+Copyright (C) 2026 areadox
+
+Cyber Giveaway is free software: you can redistribute and/or modify it under the terms of the **GNU General Public License, version 3** or (at your option) any later version. It comes without any warranty. See [LICENSE](LICENSE) for the full text.
