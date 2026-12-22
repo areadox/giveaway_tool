@@ -105,17 +105,40 @@ pub fn line_from_irc(line: &str) -> Option<Value> {
     }))
 }
 
+/// Fertige Chatzeile ans Dock (auch vom Streambot-Server)
+pub fn push_line(v: Value) {
+    if let Ok(mut l) = hub().lines.lock() {
+        l.push_back(v.clone());
+        while l.len() > KEEP {
+            l.pop_front();
+        }
+    }
+    emit(json!({"type": "msg", "line": v}));
+}
+
+/// Von einem Moderator gelöschte Nachricht entfernen
+pub fn delete_message(id: &str) {
+    if let Ok(mut l) = hub().lines.lock() {
+        l.retain(|x| x["id"].as_str() != Some(id));
+    }
+    emit(json!({"type": "delete", "id": id}));
+}
+
+/// Timeout/Bann (mit Login) oder ganzen Chat leeren
+pub fn clear(user: Option<String>) {
+    if let Ok(mut l) = hub().lines.lock() {
+        match &user {
+            Some(u) => l.retain(|x| x["user"].as_str() != Some(u.as_str())),
+            None => l.clear(),
+        }
+    }
+    emit(json!({"type": "clear", "user": user}));
+}
+
 /// Jede IRC-Zeile des Lesers hier durchreichen (Nachrichten, Löschungen).
 pub fn handle_irc(line: &str) {
-    let h = hub();
     if let Some(v) = line_from_irc(line) {
-        if let Ok(mut l) = h.lines.lock() {
-            l.push_back(v.clone());
-            while l.len() > KEEP {
-                l.pop_front();
-            }
-        }
-        emit(json!({"type": "msg", "line": v}));
+        push_line(v);
         return;
     }
     let body = line
@@ -124,21 +147,11 @@ pub fn handle_irc(line: &str) {
     if body.contains(" CLEARMSG #") {
         // Moderator hat eine einzelne Nachricht gelöscht
         if let Some(id) = parse_tags(line).get("target-msg-id").cloned() {
-            if let Ok(mut l) = h.lines.lock() {
-                l.retain(|x| x["id"].as_str() != Some(id.as_str()));
-            }
-            emit(json!({"type": "delete", "id": id}));
+            delete_message(&id);
         }
     } else if let Some(rest) = body.split_once(" CLEARCHAT #").map(|(_, r)| r) {
         // Timeout/Bann (mit Name) oder ganzer Chat geleert
-        let user = rest.split_once(" :").map(|(_, u)| u.trim().to_lowercase());
-        if let Ok(mut l) = h.lines.lock() {
-            match &user {
-                Some(u) => l.retain(|x| x["user"].as_str() != Some(u.as_str())),
-                None => l.clear(),
-            }
-        }
-        emit(json!({"type": "clear", "user": user}));
+        clear(rest.split_once(" :").map(|(_, u)| u.trim().to_lowercase()));
     }
 }
 

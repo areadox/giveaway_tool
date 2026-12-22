@@ -202,7 +202,7 @@ document.fonts&&document.fonts.ready.then(()=>{if(follow)toBottom();});
 
 function setConn(on){
   const c=$('conn');c.classList.toggle('off',!on);
-  c.innerHTML=on?`<span>${esc(T('Chat'))}</span> <b>#${esc(CH||'')}</b>`:`<span>${esc(T('Keine Verbindung zum Twitch-Chat'))}</span>`;
+  c.innerHTML=on?`<span>${esc(T('Chat'))}</span>${CH?` <b>#${esc(CH)}</b>`:''}`:`<span>${esc(T('Keine Verbindung zum Twitch-Chat'))}</span>`;
 }
 let wsOk=false;
 function connect(){

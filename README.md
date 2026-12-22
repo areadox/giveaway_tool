@@ -6,7 +6,7 @@ Twitch-Giveaway-Tool für **Areadox Gaming** mit OBS-Overlay. Zuschauer treten p
 
 Rust-Neuimplementierung der früheren Python-Version (`CyberGiveaway.exe`). `config.json` und `giveaway.db` der alten Version können direkt weiterverwendet werden.
 
-Aktuelle Version: **0.0.17** (Releases: siehe [GitHub](https://github.com/areadox/giveaway_tool/releases))
+Aktuelle Version: **0.0.18** (Releases: siehe [GitHub](https://github.com/areadox/giveaway_tool/releases))
 
 ## Funktionen
 
@@ -44,6 +44,7 @@ Aktuelle Version: **0.0.17** (Releases: siehe [GitHub](https://github.com/areado
 - **Claim (abschaltbar):** Gewinner müssen ihren Gewinn innerhalb einer einstellbaren Zeit mit `!claim` im Chat bestätigen. Overlay, Timer-Anzeige (Leiste läuft ab), Programm (CLAIM-ZEIT) und Dock (große Uhr mit Balken) zeigen den Countdown. Wer nicht rechtzeitig bestätigt, wird automatisch ersetzt – neu gezogen aus den übrigen Teilnehmern, mit demselben Preis. Von Hand geht es per „✓ Bestätigen“ (z. B. wenn jemand im Voice-Chat zusagt) oder „↻ Neu ziehen“. Im Verlauf landen nur angenommene Gewinne. Nach dem Neuziehen markiert auch die Auslosung im Overlay den neuen Gewinner (Teilnehmerliste und Run-Log: „NACHGEZOGEN“). Die Claim-Zeit liegt zwischen 10 und 3600 Sekunden; kleinere Werte werden beim Speichern auf 10 gesetzt.
 - **Gewinner ausblenden:** Auch im normalen Modus verschwindet die Gewinner-Anzeige im Overlay nach einer einstellbaren Zeit (Standard 60 s, 0 = bleibt bis START/RESET). Mit Claim beginnt die Zeit erst, wenn alle bestätigt haben. Im Auto-Modus gilt weiter die Auto-Einstellung.
 - **Sound über OBS:** Die Soundeffekte laufen standardmäßig über die Overlay-Browserquelle statt über die PC-Lautsprecher. In OBS bei der Browserquelle **„Audio über OBS steuern“** anhaken – dann lässt sich die Lautstärke im Mixer regeln, stummschalten oder auf eigene Spuren legen. Klick- und Fehlertöne der Bedienung gehen nicht in den Stream. Wahlweise weiter „über das System“ (Einstellung `sound_output`). `?sound=0` an der Overlay-URL schaltet die Töne in dieser einen Quelle ab.
+- **Streambot-Server:** Verbindung zum eigenen [Streambot-Server](https://github.com/areadox/streamer-hilfen/tree/main/streambot-server) (oder zu Streamer.bot) per WebSocket – Chat lesen und senden ohne OAuth-Token im Tool, Code-Trigger bei Giveaway-Ereignissen für eigene Actions, Steuerung aus Actions (z. B. Stream Deck). Siehe [Streambot-Server](#streambot-server).
 - **Chat-Dock für OBS** (`/chat`): Twitch-Chat live mitlesen und über den Bot schreiben. Jede gesendete Nachricht wird gespeichert und lässt sich per Klick erneut senden, anheften oder automatisch alle X Minuten wiederholen.
 - **EVE-Online-Modus (optional):**
   - `!eve Charaktername` verknüpft einen Twitch-Account mit einem EVE-Charakter (Prüfung über ESI)
@@ -131,11 +132,47 @@ Ein zweites Browser-Dock mit der URL `http://localhost:8766/chat` (z. B. „Chat
 
 Das Dock und seine Befehle sind nur vom selben PC aus erreichbar (`localhost`). Aufrufe aus dem Netzwerk und von fremden Webseiten werden abgelehnt; das Overlay selbst bleibt im Netzwerk erreichbar.
 
+### Streambot-Server
+
+Das Tool verbindet sich auf Wunsch mit dem [Streambot-Server](https://github.com/areadox/streamer-hilfen/tree/main/streambot-server) aus *streamer-hilfen*. Streamer.bot geht genauso, weil beide dasselbe WebSocket-Protokoll sprechen.
+
+**Einrichten** (Einstellungen → Allgemein oder Dock → Einstellungen → *Streambot-Server*):
+
+1. **verbinden** anhaken.
+2. **Server-Adresse:** z. B. `ws://192.168.0.49:8080/u/areadox` (Port des WebSocket-Servers, bei mehreren Benutzern mit `/u/<name>`). `192.168.0.49:8080` reicht auch, `ws://` und `/` ergänzt das Tool.
+3. **WebSocket-Passwort:** das aus der Weboberfläche des Servers (*Übersicht → Mein Konto*). Es wird nur in `config.json` gespeichert und nie im Dock angezeigt.
+4. Speichern. Oben im Programmfenster steht dann **STREAMBOT: verbunden**, im Dock der Status bei den Einstellungen. Fällt der Server aus, verbindet sich das Tool von selbst neu.
+
+**Was darüber läuft** (einzeln abschaltbar):
+
+- **Chat lesen und senden:** Teilnahme (`!join`), Claim (`!claim`), Spielnamen, das Chat-Dock und alle Nachrichten des Tools laufen über den Server. Dann braucht das Tool **keinen Bot-Account und kein OAuth-Token**; der Server sendet mit seinem Bot-Konto (falls angemeldet, sonst mit dem Kanal). Die direkte Twitch-Verbindung des Tools ist dann aus.
+- **Code-Trigger:** Bei jedem Ereignis löst das Tool im Server einen Code-Trigger aus. In einer Action als Trigger *Custom.CodeTrigger* mit Filter `{"triggerName": "giveaway_winner"}` wählen – z. B. für Sound, Szenenwechsel oder Alert. Die Argumente stehen wie gewohnt als `%name%` bereit:
+
+  | Trigger | Wann | Argumente |
+  |---|---|---|
+  | `giveaway_open` | Teilnahme geöffnet | `keyword`, `duration` (s, 0 = manuell), `prize`, `winners` |
+  | `giveaway_join` | jemand macht mit | `user`, `userName`, `participants` |
+  | `giveaway_cancel` | beendet ohne Teilnehmer | `participants` |
+  | `giveaway_draw` | Auslosung startet | `participants`, `keyword` |
+  | `giveaway_winner` | je Gewinner | `user`, `userName`, `prize`, `number`, `winners`, `participants`, `claim` (true/false), `claimSeconds` |
+  | `giveaway_claimed` | Gewinn angenommen | `user`, `userName`, `prize`, `byHand` |
+  | `giveaway_claim_expired` | nicht rechtzeitig geclaimt | `user`, `userName` |
+  | `giveaway_redraw` | neu gezogen | `user`, `userName`, `oldUser`, `oldUserName`, `prize`, `claim`, `claimSeconds` |
+  | `giveaway_prize_expired` | kein Ersatz mehr im Pool | `oldUser`, `oldUserName`, `prize` |
+  | `giveaway_reset` | RESET | – |
+
+- **Steuerbefehle aus Actions:** Eine Action schickt mit *JSON an Overlays* (bzw. `CPH.WebsocketBroadcastJson`) z. B. `{"giveaway": "toggle"}` – das ist START/STOP. Weitere: `"breach"`, `"reset"`, `{"giveaway": {"cmd": "auto", "enabled": true}}`, `{"giveaway": {"cmd": "claim", "login": "name"}}` (Claim von Hand bestätigen), `{"giveaway": {"cmd": "reroll", "login": "name"}}` (neu ziehen). Keyword, Dauer und Run-Zeit kommen dabei aus den Einstellungen. Einstellungen lassen sich so bewusst **nicht** ändern.
+
+Getestet gegen den Streambot-Server (Anmeldung mit Passwort, Benutzerpfad, Chat über Test-Ereignisse, Code-Trigger mit Actions, Steuerbefehle, falsches Passwort, Neustart des Servers).
+
 ## Konfiguration (`config.json`)
 
 | Schlüssel | Bedeutung |
 |---|---|
 | `chat_repeat_min_lines` | Chat-Dock: automatische Wiederholung erst nach so vielen neuen Chatnachrichten (0 = nur nach Zeit) |
+| `streambot_enabled`, `streambot_url`, `streambot_password` | Verbindung zum Streambot-Server bzw. Streamer.bot (Passwort nur hier, nie im Dock) |
+| `streambot_chat`, `streambot_bot` | Chat über den Server lesen/senden; als Bot-Konto senden |
+| `streambot_triggers`, `streambot_control` | Code-Trigger `giveaway_…` auslösen; Steuerbefehle aus Actions annehmen |
 | `language` | `de` oder `en` – Sprache von Programm, Dock, Overlay und Designs |
 | `channel` | Twitch-Kanal, dessen Chat gelesen wird (anonym) |
 | `bot_username`, `oauth_token` | Account, der Chatnachrichten sendet |
@@ -213,6 +250,7 @@ Ohne Fenster nur den Overlay-Server starten (zum Testen): `CyberGiveaway --headl
 | `src/overlay.rs` + `assets/overlay.html` | Webserver (axum/WebSocket) und OBS-Overlay |
 | `src/gui.rs` | Programmfenster (egui) |
 | `src/twitch.rs` | IRC-Leser (anonym) und Bot-Sender |
+| `src/streambot.rs` | Client für Streambot-Server/Streamer.bot (WebSocket, Passwort-Challenge, Chat, Code-Trigger, Steuerbefehle) |
 | `src/chat.rs` + `assets/chat.html` | Chat-Dock: Chatverlauf, Tags/Emotes, Löschungen, ausgehende Nachrichten |
 | `src/esi.rs` | EVE-ESI (Charaktersuche) |
 | `src/i18n.rs`, `assets/i18n/en.json` | Sprache: deutscher Text als Schlüssel, englische Übersetzung (auch fürs Dock) |
@@ -229,6 +267,7 @@ Ohne Fenster nur den Overlay-Server starten (zum Testen): `CyberGiveaway --headl
 
 | Version | Änderungen |
 |---|---|
+| 0.0.18 | Verbindung zum Streambot-Server (streamer-hilfen) bzw. Streamer.bot: Chat lesen und senden ohne OAuth-Token, Code-Trigger `giveaway_…` bei allen Giveaway-Ereignissen, Steuerbefehle aus Actions; Status im Programm und Dock |
 | 0.0.17 | Gewinner- und Claim-Anzeige korrigiert: Dock zeigt die Claim-Restzeit statt „Erfolg“, Programmfenster „CLAIM-ZEIT“, Timer-Leiste läuft mit der Claim-Zeit ab; nach „Neu ziehen“ markiert die Auslosung den neuen Gewinner; Einstellungen werden auf die tatsächlich verwendeten Werte gebracht (Claim-Zeit mind. 10 s); Dock-Gewinnerkarten übersetzt |
 | 0.0.16 | Claim-Funktion (Gewinn mit `!claim` bestätigen, sonst automatisch neu ziehen; Bestätigen/Neu ziehen von Hand); Gewinner-Anzeige auch im normalen Modus nach einstellbarer Zeit ausblenden; Sounds über die OBS-Browserquelle statt über das System |
 | 0.0.15 | Chat-Dock für OBS (`/chat`): Twitch-Chat live lesen, über den Bot schreiben, gesendete Nachrichten merken, erneut senden, anheften und automatisch wiederholen |
@@ -263,6 +302,7 @@ Cyber Giveaway is a Twitch giveaway tool with an OBS overlay. Viewers enter with
 - **Claim:** optionally winners must type `!claim` within a set time, otherwise a new winner is drawn automatically (manual confirm/redraw buttons in the program and dock).
 - **Hide winners:** the winner display disappears from the overlay after a set time (`winner_hide`, default 60 s).
 - **Sound via OBS:** sound effects play in the overlay browser source; tick “Control audio via OBS” there to control the volume in the OBS mixer (`sound_output`: `obs` or `system`).
+- **Streambot server:** optionally connects to your own streambot server (areadox/streamer-hilfen) or Streamer.bot via WebSocket: read/send chat without an OAuth token in the tool, code triggers `giveaway_open`, `giveaway_winner`, `giveaway_claimed` … for your actions, and control via `{"giveaway": "toggle"}` sent from an action.
 - **Chat dock:** `http://localhost:8766/chat` as a second custom browser dock shows the Twitch chat live and sends messages via the bot. Every sent message is saved and can be resent with one click, pinned, or repeated automatically every few minutes (optionally only after n new chat messages).
 - **Game names:** `!eve Name` links an EVE character (portrait, corp and alliance via ESI), `!wow Name-Realm` a WoW character (via the Blizzard API), further games can be added under Settings → Chat & games.
 - **Custom themes:** copy `themes/_vorlage` next to the .exe; `theme.json` holds the German texts, `theme.en.json` the English ones. See `themes/README.txt`.

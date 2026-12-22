@@ -1,6 +1,6 @@
 [package]
 name = "cyber-giveaway"
-version = "0.0.17"
+version = "0.0.18"
 edition = "2021"
 description = "Twitch-Giveaway-Tool mit OBS-Overlay und simuliertem Matrix-Run im Shadowrun-Stil"
 license = "GPL-3.0-or-later"
@@ -26,6 +26,8 @@ rfd = "0.15"
 regex = "1"
 futures-util = "0.3"
 sha2 = "0.10"
+# Client für den Streambot-Server (ws://, ohne TLS)
+tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 base64 = "0.22"
 open = "5"
 raw-window-handle = "0.6"

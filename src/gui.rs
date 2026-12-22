@@ -366,6 +366,13 @@ impl eframe::App for GuiApp {
                     ui.label(
                         RichText::new(t!("STATUS: {s}", s = e.status)).color(tone(e.status_tone)),
                     );
+                    if let Some(ok) = e.streambot_connected() {
+                        ui.label(
+                            RichText::new(if ok { t!("STREAMBOT: verbunden") } else { t!("STREAMBOT: getrennt – neuer Versuch läuft") })
+                                .color(if ok { GREEN } else { RED })
+                                .size(11.0),
+                        );
+                    }
                     // Während des Claims zeigt die Zeile die Claim-Restzeit
                     let claim_left = e
                         .winners
@@ -1037,6 +1044,28 @@ fn general_tab(ui: &mut egui::Ui, st: &mut Settings, engine: &Arc<Mutex<Engine>>
                 ui.checkbox(&mut st.show_token, t!("zeigen"));
             });
             ui.end_row();
+            ui.label(RichText::new(t!("Streambot-Server")).color(CYAN));
+            ui.checkbox(&mut d.streambot_enabled, t!("verbinden"))
+                .on_hover_text(t!("Eigener Streambot-Server (streamer-hilfen) oder Streamer.bot per WebSocket"));
+            ui.end_row();
+            if d.streambot_enabled {
+                field(ui, t!("Server-Adresse"), &mut d.streambot_url, false, t!("z. B. ws://192.168.0.49:8080/u/areadox"));
+                ui.label(RichText::new(t!("WebSocket-Passwort")).color(CYAN));
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut d.streambot_password).password(!st.show_token).desired_width(ui.available_width() - 90.0));
+                    ui.checkbox(&mut st.show_token, t!("zeigen"));
+                });
+                ui.end_row();
+                ui.label(RichText::new(t!("Über den Server")).color(CYAN));
+                ui.vertical(|ui| {
+                    ui.checkbox(&mut d.streambot_chat, t!("Chat lesen und senden (statt direkt mit Twitch)"))
+                        .on_hover_text(t!("Dann braucht das Programm keinen Bot-Account und kein OAuth-Token – der Server sendet mit seinem Kanal- oder Bot-Konto."));
+                    ui.add_enabled(d.streambot_chat, egui::Checkbox::new(&mut d.streambot_bot, t!("als Bot-Konto senden (falls im Server angemeldet)")));
+                    ui.checkbox(&mut d.streambot_triggers, t!("Code-Trigger bei Giveaway-Ereignissen (giveaway_…)"));
+                    ui.checkbox(&mut d.streambot_control, t!("Steuerbefehle aus Actions annehmen"));
+                });
+                ui.end_row();
+            }
             field(ui, "Teilnahme-Keyword", &mut d.keyword, false, "z. B. !hack");
             field(ui, "Webserver-Port", &mut st.port, false, &t!("Port für das OBS-Overlay (Fallback: die nächsten 9 Ports)"));
             field(ui, t!("Giveaway-Dauer (mm:ss oder Minuten)"), &mut d.timer_duration, false, t!("0 = manuelles Ende"));

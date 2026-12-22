@@ -75,6 +75,20 @@ pub struct Config {
     /// Chat-Dock: automatische Wiederholung nur, wenn seit dem letzten Senden
     /// mindestens so viele Nachrichten anderer im Chat kamen (0 = immer)
     pub chat_repeat_min_lines: u32,
+    /// Streambot-Server (areadox/streamer-hilfen) bzw. Streamer.bot per WebSocket
+    pub streambot_enabled: bool,
+    /// z. B. ws://192.168.0.49:8080/u/areadox
+    pub streambot_url: String,
+    /// WebSocket-Passwort (wird nie im Dock angezeigt)
+    pub streambot_password: String,
+    /// Chat über den Server lesen und senden (statt direkt mit Twitch)
+    pub streambot_chat: bool,
+    /// als Bot-Konto senden (sonst Kanal-Konto)
+    pub streambot_bot: bool,
+    /// Code-Trigger bei Giveaway-Ereignissen auslösen
+    pub streambot_triggers: bool,
+    /// Steuerbefehle aus Actions annehmen (General.Custom mit "giveaway")
+    pub streambot_control: bool,
     /// Blizzard-API für WoW-Charaktere (develop.battle.net)
     pub wow_client_id: String,
     pub wow_client_secret: String,
@@ -117,9 +131,29 @@ impl Config {
         } else if self.winner_hide > 0.0 {
             self.winner_hide = self.winner_hide.clamp(3.0, 3600.0);
         }
+        if let Ok(u) = crate::streambot::normalize_url(&self.streambot_url) {
+            self.streambot_url = u;
+        }
         if self.sound_output != "system" {
             self.sound_output = "obs".into();
         }
+    }
+
+    /// Einstellungen für die Streambot-Verbindung, wenn eingeschaltet
+    pub fn streambot(&self) -> Option<crate::streambot::Settings> {
+        self.streambot_enabled.then(|| crate::streambot::Settings {
+            url: self.streambot_url.trim().to_string(),
+            password: self.streambot_password.clone(),
+            chat: self.streambot_chat,
+            bot: self.streambot_bot,
+            control: self.streambot_control,
+            channel: self.channel_clean(),
+        })
+    }
+
+    /// Twitch-IRC direkt nutzen? (nicht, wenn der Chat über den Streambot-Server läuft)
+    pub fn irc_active(&self) -> bool {
+        self.channel_configured() && !(self.streambot_enabled && self.streambot_chat)
     }
 
     /// Claim-Befehl (leer → „!claim“), klein geschrieben
@@ -188,6 +222,13 @@ impl Default for Config {
             theme: crate::themes::DEFAULT_ID.into(),
             games: default_games(),
             chat_repeat_min_lines: 0,
+            streambot_enabled: false,
+            streambot_url: "ws://127.0.0.1:8080/".into(),
+            streambot_password: String::new(),
+            streambot_chat: true,
+            streambot_bot: true,
+            streambot_triggers: true,
+            streambot_control: true,
             wow_client_id: String::new(),
             wow_client_secret: String::new(),
             wow_region: "eu".into(),

@@ -118,6 +118,14 @@ pub struct SettingsPatch {
     pub theme: Option<String>,
     pub wow_client_id: Option<String>,
     pub wow_client_secret: Option<String>,
+    pub streambot_enabled: Option<bool>,
+    pub streambot_url: Option<String>,
+    /// leer = bisheriges Passwort behalten
+    pub streambot_password: Option<String>,
+    pub streambot_chat: Option<bool>,
+    pub streambot_bot: Option<bool>,
+    pub streambot_triggers: Option<bool>,
+    pub streambot_control: Option<bool>,
     pub wow_region: Option<String>,
     pub wow_realm: Option<String>,
     pub update_check: Option<bool>,
@@ -174,6 +182,28 @@ impl SettingsPatch {
         if let Some(t) = self.oauth_token.as_ref().filter(|t| !t.trim().is_empty()) {
             c.oauth_token = t.trim().to_string();
         }
+        if let Some(b) = self.streambot_enabled {
+            c.streambot_enabled = b;
+        }
+        if let Some(u) = &self.streambot_url {
+            c.streambot_url = u.trim().to_string();
+        }
+        if let Some(p) = self.streambot_password.as_ref().filter(|p| !p.is_empty()) {
+            c.streambot_password = p.clone();
+        }
+        for (src, dst) in [
+            (self.streambot_chat, &mut c.streambot_chat),
+            (self.streambot_bot, &mut c.streambot_bot),
+            (self.streambot_triggers, &mut c.streambot_triggers),
+            (self.streambot_control, &mut c.streambot_control),
+        ] {
+            if let Some(v) = src {
+                *dst = v;
+            }
+        }
+        if c.streambot_enabled {
+            c.streambot_url = crate::streambot::normalize_url(&c.streambot_url)?;
+        }
         if let Some(p) = self.web_port {
             if !(1..=65535).contains(&p) {
                 return Err(t!("Port muss 1–65535 sein").into());
@@ -218,13 +248,17 @@ impl SettingsPatch {
 pub enum DockCmd {
     /// START bzw. STOP & AUSLOSEN
     Toggle {
+        #[serde(default)]
         keyword: String,
+        #[serde(default)]
         duration: String,
         #[serde(default)]
         winners: Option<u32>,
     },
     Breach {
+        #[serde(default)]
         keyword: String,
+        #[serde(default)]
         hack: String,
         #[serde(default)]
         winners: Option<u32>,
@@ -509,6 +543,8 @@ pub struct Engine {
     rx: Receiver<Inbound>,
     reader: TwitchReader,
     sender: TwitchSender,
+    /// Verbindung zum Streambot-Server (wenn eingeschaltet)
+    streambot: Option<crate::streambot::Streambot>,
     overlay: Option<OverlayServer>,
     igns: Option<regex::Regex>,
     eve_cache: HashMap<String, String>,
@@ -537,16 +573,20 @@ fn stamp() -> String {
 impl Engine {
     pub fn new(cfg: Config, db: Db) -> Self {
         let (tx, rx) = mpsc::channel();
-        let reader = TwitchReader::start(cfg.channel_clean(), cfg.channel_configured(), tx.clone());
+        let reader = TwitchReader::start(cfg.channel_clean(), cfg.irc_active(), tx.clone());
         let sender = TwitchSender::start(
             cfg.channel_clean(),
             cfg.bot_username.clone(),
             cfg.oauth_token.clone(),
-            cfg.channel_configured(),
+            cfg.irc_active(),
             tx.clone(),
         );
+        let streambot = cfg
+            .streambot()
+            .map(|s| crate::streambot::Streambot::start(s, tx.clone()));
         let keyword = cfg.keyword_or_default();
         let mut e = Self {
+            streambot,
             cfg,
             db,
             phase: Phase::Ready,
@@ -696,14 +736,14 @@ impl Engine {
                 }
                 None => t!("@{login} Bitte so eintragen: {a1} Name", login = login, a1 = game.command),
             };
-            self.sender.send(msg);
+            self.say(msg);
             return;
         }
         let db = self.db.clone();
         let tx = self.tx.clone();
         if game.game == "wow" {
             let Some((name, realm)) = wow::parse_command(&arg, &self.cfg.wow_realm) else {
-                self.sender.send(t!("@{login} Bitte so eintragen: {a1} Name-Realm", login = login, a1 = game.command));
+                self.say(t!("@{login} Bitte so eintragen: {a1} Name-Realm", login = login, a1 = game.command));
                 return;
             };
             let creds = self.cfg.wow_ready().then(|| {
@@ -918,11 +958,15 @@ impl Engine {
             open.push_str(&t!(" {n} Gewinner.", n = n));
         }
         if secs > 0 {
-            self.sender.send(format!("{open} Dauer: {a1}.", open = open, a1 = config::format_clock(secs as f64)));
+            self.say(format!("{open} Dauer: {a1}.", open = open, a1 = config::format_clock(secs as f64)));
         } else {
-            self.sender.send(t!("{open} Manuelles Ende.", open = open));
+            self.say(t!("{open} Manuelles Ende.", open = open));
         }
         self.start_timer(secs);
+        self.sb_trigger(
+            "giveaway_open",
+            serde_json::json!({"keyword": self.active_keyword, "duration": secs, "prize": prize, "winners": n}),
+        );
     }
 
     fn stop_entries(&mut self) {
@@ -930,14 +974,15 @@ impl Engine {
         if self.participants.is_empty() {
             self.phase = Phase::Ready;
             self.set_status("GESTOPPT", Tone::Cyan);
-            self.sender.send(self.cfg.close_message.clone());
+            self.say(self.cfg.close_message.clone());
+            self.sb_trigger("giveaway_cancel", serde_json::json!({"participants": 0}));
             self.log(
                 t!("Teilnahme gestoppt; keine Teilnehmer vorhanden."),
                 Tone::Yellow,
             );
             return;
         }
-        self.sender.send(self.cfg.close_message.clone());
+        self.say(self.cfg.close_message.clone());
         self.log(
             t!("Teilnahme gestoppt; die Auslosung startet."),
             Tone::Yellow,
@@ -972,13 +1017,17 @@ impl Engine {
             return;
         }
         if self.phase == Phase::Open {
-            self.sender.send(self.cfg.close_message.clone());
+            self.say(self.cfg.close_message.clone());
         }
         self.cancel_timer(true);
         self.start_breach_inner();
     }
 
     fn start_breach_inner(&mut self) {
+        self.sb_trigger(
+            "giveaway_draw",
+            serde_json::json!({"participants": self.participants.len(), "keyword": self.active_keyword}),
+        );
         let mut rng = rand::thread_rng();
         let wanted = self.cfg.winners.max(1) as usize;
         if wanted > self.participants.len() {
@@ -1096,6 +1145,17 @@ impl Engine {
         self.win_sound_at = Some(Instant::now() + Duration::from_millis(380));
         self.won_at = Some(Instant::now());
         self.send_win_messages();
+        let count = self.winners.len();
+        for (i, w) in self.winners.iter().enumerate() {
+            self.sb_trigger(
+                "giveaway_winner",
+                serde_json::json!({
+                    "user": w.display, "userName": w.login, "prize": Self::prize_label(w),
+                    "number": i + 1, "winners": count, "participants": self.participants.len(),
+                    "claim": w.claim == "pending", "claimSeconds": if w.claim == "pending" { self.claim_secs() } else { 0 },
+                }),
+            );
+        }
         self.dirty = true;
     }
 
@@ -1117,7 +1177,7 @@ impl Engine {
         let hint = self.claim_hint();
         if self.winners.len() <= 10 {
             for w in self.winners.clone() {
-                self.sender.send(format!("{}{hint}", line(&w)));
+                self.say(format!("{}{hint}", line(&w)));
             }
         } else {
             let names: Vec<String> = self
@@ -1130,9 +1190,51 @@ impl Engine {
                     .send(t!("🎉 Gewinner: {list}", list = chunk.join(", ")));
             }
             if !hint.is_empty() {
-                self.sender.send(hint.trim().to_string());
+                self.say(hint.trim().to_string());
             }
         }
+    }
+
+    // ------------------------------------------------------------ Chat & Streambot
+
+    /// Läuft der Chat über den Streambot-Server?
+    fn chat_via_streambot(&self) -> bool {
+        self.streambot.as_ref().is_some_and(|s| s.settings.chat)
+    }
+
+    /// Chatnachricht senden – direkt über Twitch oder über den Streambot-Server
+    fn say(&self, text: impl Into<String>) {
+        match &self.streambot {
+            Some(s) if s.settings.chat => s.say(text),
+            _ => self.sender.send(text),
+        }
+    }
+
+    /// Kann das Programm Chatnachrichten senden?
+    fn can_send(&self) -> bool {
+        if self.chat_via_streambot() {
+            return true;
+        }
+        self.sender.enabled()
+    }
+
+    /// Verbunden mit dem Streambot-Server? (None = ausgeschaltet)
+    pub fn streambot_connected(&self) -> Option<bool> {
+        self.streambot.as_ref().map(|s| s.connected())
+    }
+
+    /// Code-Trigger im Streambot-Server (Namen giveaway_…)
+    fn sb_trigger(&self, name: &str, args: Value) {
+        if !self.cfg.streambot_triggers {
+            return;
+        }
+        if let Some(s) = &self.streambot {
+            s.trigger(name, args);
+        }
+    }
+
+    fn prize_label(w: &Winner) -> String {
+        w.prize.as_ref().map(|p| p.label.clone()).unwrap_or_default()
     }
 
     // ------------------------------------------------------------ Claim
@@ -1186,7 +1288,11 @@ impl Engine {
             },
             Tone::Green,
         );
-        self.sender.send(t!("✅ @{name} hat den Gewinn angenommen!", name = w.login));
+        self.say(t!("✅ @{name} hat den Gewinn angenommen!", name = w.login));
+        self.sb_trigger(
+            "giveaway_claimed",
+            serde_json::json!({"user": w.display, "userName": w.login, "prize": prize.clone().unwrap_or_default(), "byHand": by_hand}),
+        );
         self.sfx(Sfx::Join);
         self.claim_check_done();
         self.dirty = true;
@@ -1232,6 +1338,14 @@ impl Engine {
                 };
                 let nd = self.display_name(&new);
                 self.run_view_swap(&old.login, Some(&new));
+                self.sb_trigger(
+                    "giveaway_redraw",
+                    serde_json::json!({
+                        "user": nd, "userName": new, "oldUser": old.display, "oldUserName": old.login,
+                        "prize": Self::prize_label(&old), "claim": claim,
+                        "claimSeconds": if claim { self.claim_secs() } else { 0 },
+                    }),
+                );
                 self.log(
                     t!("@{old} ersetzt – neuer Gewinner: @{new}", old = old.display, new = nd),
                     Tone::Yellow,
@@ -1241,7 +1355,7 @@ impl Engine {
                     .as_ref()
                     .map(|p| t!(" Preis: {prize}", prize = p.label))
                     .unwrap_or_default();
-                self.sender.send(format!(
+                self.say(format!(
                     "{}{prize}{}",
                     t!("🎲 Neu gezogen: @{new} gewinnt!", new = new),
                     self.claim_hint()
@@ -1262,7 +1376,11 @@ impl Engine {
                     t!("@{old} ersetzt – keine weiteren Teilnehmer im Pool.", old = old.display),
                     Tone::Red,
                 );
-                self.sender.send(t!("Keine weiteren Teilnehmer – der Preis von @{old} verfällt.", old = old.login));
+                self.say(t!("Keine weiteren Teilnehmer – der Preis von @{old} verfällt.", old = old.login));
+                self.sb_trigger(
+                    "giveaway_prize_expired",
+                    serde_json::json!({"oldUser": old.display, "oldUserName": old.login, "prize": Self::prize_label(&old)}),
+                );
             }
         }
         self.claim_check_done();
@@ -1326,7 +1444,8 @@ impl Engine {
                 t!("@{name} hat nicht rechtzeitig geclaimt.", name = shown),
                 Tone::Red,
             );
-            self.sender.send(t!("⌛ @{name} hat nicht rechtzeitig geclaimt.", name = login));
+            self.say(t!("⌛ @{name} hat nicht rechtzeitig geclaimt.", name = login));
+            self.sb_trigger("giveaway_claim_expired", serde_json::json!({"user": shown, "userName": login}));
             self.claim_reroll(&login);
         }
     }
@@ -1395,6 +1514,7 @@ impl Engine {
     pub fn reset(&mut self) {
         self.cancel_timer(true);
         self.sfx(Sfx::Click);
+        self.sb_trigger("giveaway_reset", serde_json::json!({}));
         self.phase = Phase::Ready;
         self.participants.clear();
         self.participant_set.clear();
@@ -1478,21 +1598,22 @@ impl Engine {
             }
         }
         if let Some(th) = warn {
-            self.sender.send(t!("⏱ Noch {th} Sekunden! Teilnahme mit {a1}.", th = th, a1 = self.active_keyword));
+            self.say(t!("⏱ Noch {th} Sekunden! Teilnahme mit {a1}.", th = th, a1 = self.active_keyword));
         }
         if remaining <= 0.0 {
             self.cancel_timer(true);
             if self.participants.is_empty() {
-                self.sender.send(t!("⏱ Giveaway beendet: keine Teilnehmer. Schreibe beim nächsten Mal {a1}.", a1 = self.active_keyword));
+                self.say(t!("⏱ Giveaway beendet: keine Teilnehmer. Schreibe beim nächsten Mal {a1}.", a1 = self.active_keyword));
                 self.log(
                     t!("Countdown abgelaufen; keine Teilnehmer. Giveaway sauber beendet."),
                     Tone::Yellow,
                 );
                 self.phase = Phase::Ready;
                 self.set_status("GESTOPPT", Tone::Cyan);
+                self.sb_trigger("giveaway_cancel", serde_json::json!({"participants": 0}));
                 return;
             }
-            self.sender.send(self.cfg.close_message.clone());
+            self.say(self.cfg.close_message.clone());
             self.log(
                 t!("Countdown abgelaufen; die Auslosung startet automatisch."),
                 Tone::Red,
@@ -1572,8 +1693,12 @@ impl Engine {
             Tone::Cyan,
         );
         if display != name {
-            self.sender.send(t!("@{name} ist dabei.", name = name));
+            self.say(t!("@{name} ist dabei.", name = name));
         }
+        self.sb_trigger(
+            "giveaway_join",
+            serde_json::json!({"user": display, "userName": name, "participants": self.participants.len()}),
+        );
         self.dirty = true;
     }
 
@@ -1830,7 +1955,7 @@ impl Engine {
                 },
                 Inbound::GameDone { ok, reply, log } => {
                     self.log(log, if ok { Tone::Cyan } else { Tone::Yellow });
-                    self.sender.send(reply);
+                    self.say(reply);
                     self.refresh_igns();
                 }
                 Inbound::UpdateChecked { result, manual } => {
@@ -1900,7 +2025,7 @@ impl Engine {
                             t!("EVE-Verknüpfung @{login} fehlgeschlagen: {a1}", login = login, a1 = error.unwrap_or_default()),
                             Tone::Yellow,
                         );
-                        self.sender.send(t!("@{login} EVE-Verknüpfung fehlgeschlagen. Bitte Eingabe prüfen und erneut versuchen.", login = login));
+                        self.say(t!("@{login} EVE-Verknüpfung fehlgeschlagen. Bitte Eingabe prüfen und erneut versuchen.", login = login));
                     }
                 }
             }
@@ -2041,6 +2166,9 @@ impl Engine {
                 if let Some(n) = winners {
                     self.set_winners(n);
                 }
+                // fehlende Werte (z. B. vom Streambot-Server) aus den Einstellungen
+                let keyword = if keyword.trim().is_empty() { self.cfg.keyword_or_default() } else { keyword };
+                let duration = if duration.trim().is_empty() { self.cfg.timer_duration.clone() } else { duration };
                 self.log(t!("Dock: START/STOP"), Tone::Dark);
                 self.toggle_entries(&keyword, &duration);
             }
@@ -2052,6 +2180,8 @@ impl Engine {
                 if let Some(n) = winners {
                     self.set_winners(n);
                 }
+                let keyword = if keyword.trim().is_empty() { self.cfg.keyword_or_default() } else { keyword };
+                let hack = if hack.trim().is_empty() { self.cfg.hack_duration.to_string() } else { hack };
                 self.log(t!("Dock: BREACH"), Tone::Dark);
                 self.start_breach(&keyword, &hack);
             }
@@ -2198,6 +2328,13 @@ impl Engine {
             ("claim_enabled", serde_json::json!(c.claim_enabled)),
             ("claim_command", serde_json::json!(c.claim_command)),
             ("claim_seconds", serde_json::json!(c.claim_seconds)),
+            ("streambot_enabled", serde_json::json!(c.streambot_enabled)),
+            ("streambot_url", serde_json::json!(c.streambot_url)),
+            ("streambot_password_set", serde_json::json!(!c.streambot_password.is_empty())),
+            ("streambot_chat", serde_json::json!(c.streambot_chat)),
+            ("streambot_bot", serde_json::json!(c.streambot_bot)),
+            ("streambot_triggers", serde_json::json!(c.streambot_triggers)),
+            ("streambot_control", serde_json::json!(c.streambot_control)),
         ] {
             v[k] = val;
         }
@@ -2264,6 +2401,7 @@ impl Engine {
                 "claim": w.claim, "claim_left": self.claim_left(w)
             })).collect::<Vec<_>>(),
             "winner_hidden": self.winner_hidden,
+            "streambot": self.streambot_connected(),
             "claim_total": self.claim_secs(),
             "claim_cmd": self.cfg.claim_command_or_default(),
             "winners_count": self.cfg.winners.max(1),
@@ -2282,6 +2420,9 @@ impl Engine {
 
     /// Prüft eine neue Konfiguration, ohne sie zu übernehmen.
     pub fn validate_config(&self, new: &Config) -> Result<(), String> {
+        if new.streambot_enabled {
+            crate::streambot::normalize_url(&new.streambot_url)?;
+        }
         let giveaway = config::parse_duration(&new.timer_duration)?;
         if new.auto_enabled {
             let pause = config::parse_duration(&new.auto_interval)
@@ -2318,7 +2459,9 @@ impl Engine {
             .map_err(|e| t!("Speichern fehlgeschlagen: {e}", e = e))?;
         let restart_irc = new.channel != self.cfg.channel
             || new.bot_username != self.cfg.bot_username
-            || new.oauth_token != self.cfg.oauth_token;
+            || new.oauth_token != self.cfg.oauth_token
+            || new.irc_active() != self.cfg.irc_active();
+        let restart_sb = new.streambot() != self.cfg.streambot();
         let restart_web = new.web_port != self.cfg.web_port
             || new.decker() != self.cfg.decker()
             || self.overlay_url.is_empty();
@@ -2341,16 +2484,28 @@ impl Engine {
             self.sender.stop();
             self.reader = TwitchReader::start(
                 self.cfg.channel_clean(),
-                self.cfg.channel_configured(),
+                self.cfg.irc_active(),
                 self.tx.clone(),
             );
             self.sender = TwitchSender::start(
                 self.cfg.channel_clean(),
                 self.cfg.bot_username.clone(),
                 self.cfg.oauth_token.clone(),
-                self.cfg.channel_configured(),
+                self.cfg.irc_active(),
                 self.tx.clone(),
             );
+        }
+        if restart_sb {
+            if let Some(mut s) = self.streambot.take() {
+                s.stop();
+            }
+            match self.cfg.streambot() {
+                Some(s) => {
+                    self.log(t!("Verbinde mit Streambot-Server {url} …", url = s.url), Tone::Cyan);
+                    self.streambot = Some(crate::streambot::Streambot::start(s, self.tx.clone()));
+                }
+                None => self.log(t!("Streambot-Server getrennt (ausgeschaltet)."), Tone::Dark),
+            }
         }
         if restart_web {
             if let Some(mut o) = self.overlay.take() {
@@ -2404,11 +2559,11 @@ impl Engine {
 
     /// Text über den Bot senden und merken.
     fn chat_send(&mut self, text: &str) -> Result<(), String> {
-        if !self.sender.enabled() {
+        if !self.can_send() {
             return Err(t!("Zum Senden in den Einstellungen Bot-Account und OAuth-Token eintragen."));
         }
         let out = crate::chat::outgoing(text)?;
-        self.sender.send(out);
+        self.say(out);
         let text = text.replace(['\r', '\n'], " ").trim().to_string();
         self.db.chat_remember(&text).map_err(|e| e.to_string())?;
         if let Some(m) = self.db.chat_saved().into_iter().find(|m| m.text == text) {
@@ -2444,7 +2599,7 @@ impl Engine {
             .collect();
         serde_json::json!({
             "items": items,
-            "bot_ok": self.sender.enabled(),
+            "bot_ok": self.can_send(),
             "bot": self.cfg.bot_username.trim(),
             "channel": self.cfg.channel_clean(),
             "min_lines": self.cfg.chat_repeat_min_lines,
@@ -2458,7 +2613,7 @@ impl Engine {
             return;
         }
         self.chat_check = Instant::now();
-        if !self.sender.enabled() {
+        if !self.can_send() {
             return;
         }
         let need = self.cfg.chat_repeat_min_lines as u64;
@@ -2476,7 +2631,7 @@ impl Engine {
         let sent = !due.is_empty();
         for m in due {
             if let Ok(out) = crate::chat::outgoing(&m.text) {
-                self.sender.send(out);
+                self.say(out);
                 self.log(t!("Chat-Wiederholung: {text}", text = m.text), Tone::Dark);
             }
             self.chat_repeat.insert(m.id, (Instant::now(), seen));
@@ -2737,6 +2892,9 @@ impl Engine {
         self.cancel_timer(true);
         self.reader.stop();
         self.sender.stop();
+        if let Some(mut s) = self.streambot.take() {
+            s.stop();
+        }
         if let Some(mut o) = self.overlay.take() {
             o.stop();
         }
