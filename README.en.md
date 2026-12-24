@@ -288,6 +288,10 @@ Starting only the overlay server without a window (for testing): `CyberGiveaway 
 | 0.0.2 | EVE portrait with character name and tickers in the winner banner and the program window; character IDs are added via ESI; name protection in the overlay as a switch |
 | 0.0.1 | First Rust version: matrix run in Shadowrun style, new overlay, history tab, adjustable run duration and decker name |
 
+## Support
+
+If the tool helps you, I'd appreciate a coffee: [ko-fi.com/areadox](https://ko-fi.com/areadox) – voluntary, no strings attached.
+
 ## Licence
 
 Copyright (C) 2026 areadox
