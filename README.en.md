@@ -1,5 +1,7 @@
 # Cyber Giveaway
 
+[🇩🇪 Deutsch](README.md) · 🇬🇧 English
+
 Twitch giveaway tool for **Areadox Gaming** with an OBS overlay. Viewers enter with a chat command. The draw plays out as a small game in the overlay – depending on the theme as a matrix run in the style of *Shadowrun* (default), an EVE data site, a treasure hunt, a riddle vault or an anime boss fight.
 
 Rust reimplementation of the earlier Python version (`CyberGiveaway.exe`). `config.json` and `giveaway.db` of the old version can be used as they are.
