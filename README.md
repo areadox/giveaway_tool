@@ -1,6 +1,6 @@
 # Cyber Giveaway
 
-*English below – see [English](#english).*
+🇩🇪 Deutsch · [🇬🇧 English](README.en.md)
 
 Twitch-Giveaway-Tool für **Areadox Gaming** mit OBS-Overlay. Zuschauer treten per Chat-Befehl bei. Die Auslosung läuft als kleines Spiel im Overlay – je nach Design als Matrix-Run im Stil von *Shadowrun* (Standard), als EVE-Data-Site, Schatzsuche, Rätsel-Gewölbe oder Anime-Bosskampf.
 
@@ -291,25 +291,3 @@ Ohne Fenster nur den Overlay-Server starten (zum Testen): `CyberGiveaway --headl
 Copyright (C) 2026 areadox
 
 Cyber Giveaway ist freie Software: Sie dürfen es unter den Bedingungen der **GNU General Public License, Version 3** oder (nach Ihrer Wahl) jeder späteren Version weitergeben und verändern – auch gewerblich. Wer eine veränderte Version weitergibt, muss deren Quellcode ebenfalls unter der GPL offenlegen. Cyber Giveaway wird ohne jede Gewährleistung bereitgestellt. Den vollständigen Text finden Sie in [LICENSE](LICENSE).
-
-## English
-
-Cyber Giveaway is a Twitch giveaway tool with an OBS overlay. Viewers enter with a chat command; the draw plays out as a small game in the overlay (Shadowrun matrix run, EVE data site, Palia-style treasure hunt, WoW-style riddle vault or anime boss fight, depending on the theme).
-
-- **Language:** set *Sprache / Language* to *English* in the program settings or in the dock (config key `language`: `de`/`en`). Program window, dock, overlay, timer, all themes and the default chat messages switch at once; chat messages you changed yourself stay as they are.
-- **Setup:** download `CyberGiveaway.exe` from the [releases](https://github.com/areadox/giveaway_tool/releases), start it, enter your Twitch channel (and optionally a bot account with OAuth token) under Settings.
-- **OBS:** add `http://localhost:8766` as a browser source (overlay), `http://localhost:8766/timer` for the small timer display, and `http://localhost:8766/dock` as a custom browser dock. Add `?hide=1` to the overlay URL to hide the “Overlay connected” note in the bottom left (`?sound=0` mutes that source; combine with `&`).
-- **Claim:** optionally winners must type `!claim` within a set time, otherwise a new winner is drawn automatically (manual confirm/redraw buttons in the program and dock).
-- **Hide winners:** the winner display disappears from the overlay after a set time (`winner_hide`, default 60 s).
-- **Sound via OBS:** sound effects play in the overlay browser source; tick “Control audio via OBS” there to control the volume in the OBS mixer (`sound_output`: `obs` or `system`).
-- **Streambot server:** optionally connects to your own streambot server (areadox/streamer-hilfen) or Streamer.bot via WebSocket: read/send chat without an OAuth token in the tool, code triggers `giveaway_open`, `giveaway_winner`, `giveaway_claimed` … for your actions, and control via `{"giveaway": "toggle"}` sent from an action.
-- **Chat dock:** `http://localhost:8766/chat` as a second custom browser dock shows the Twitch chat live and sends messages via the bot. Every sent message is saved and can be resent with one click, pinned, or repeated automatically every few minutes (optionally only after n new chat messages).
-- **Game names:** `!eve Name` links an EVE character (portrait, corp and alliance via ESI), `!wow Name-Realm` a WoW character (via the Blizzard API), further games can be added under Settings → Chat & games.
-- **Custom themes:** copy `themes/_vorlage` next to the .exe; `theme.json` holds the German texts, `theme.en.json` the English ones. See `themes/README.txt`.
-- **Updates:** the program checks GitHub for new versions and can update itself (Settings → Updates or the dock).
-
-### License
-
-Copyright (C) 2026 areadox
-
-Cyber Giveaway is free software: you can redistribute and/or modify it under the terms of the **GNU General Public License, version 3** or (at your option) any later version. It comes without any warranty. See [LICENSE](LICENSE) for the full text.

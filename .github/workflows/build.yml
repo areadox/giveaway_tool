@@ -36,7 +36,7 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target/release/CyberGiveaway.exe dist/
           Copy-Item config.example.json dist/
-          Copy-Item README.md dist/
+          Copy-Item README.md, README.en.md dist/
           Compress-Archive -Path dist/* -DestinationPath CyberGiveaway-windows-x64.zip
           Copy-Item target/release/CyberGiveaway.exe CyberGiveaway-windows-x64.exe
       - uses: actions/upload-artifact@v4
@@ -64,7 +64,7 @@ jobs:
       - name: Paket schnüren
         run: |
           mkdir -p dist/CyberGiveaway
-          cp target/release/CyberGiveaway config.example.json README.md dist/CyberGiveaway/
+          cp target/release/CyberGiveaway config.example.json README.md README.en.md dist/CyberGiveaway/
           tar czf CyberGiveaway-linux-x64.tar.gz -C dist CyberGiveaway
           cp target/release/CyberGiveaway CyberGiveaway-linux-x64
       - uses: actions/upload-artifact@v4
