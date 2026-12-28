@@ -166,6 +166,7 @@ Das Tool verbindet sich auf Wunsch mit dem [Streambot-Server](https://github.com
 - **EVE-Dienst (nur Streambot-Server):** Ist im Server unter *Offline-Tools* das Modul *EVE Online* installiert und eingeschaltet, nimmt das Tool die Piloten, die sich der Server gemerkt hat. Zuschauer tragen sich dann mit `!ichbin Charaktername` ein (im Server änderbar), auch während des Streams. Der eigene Befehl `!eve` ruht so lange, seine Einstellungen sind in Programm und Dock ausgeblendet. Beim Zusammentreffen gilt der Eintrag vom Server; selbst eingetragene Piloten anderer Zuschauer bleiben erhalten. Fällt der Server aus, gelten wieder die eigenen Einstellungen, die übernommenen Piloten bleiben in der Datenbank.
 
 - **Preise auf dem Server bearbeiten (nur Streambot-Server):** Unter *Dienste → EVE Online* stehen Preisliste und EVE-Assets des Tools. Dort lassen sich Assets suchen, als Preis übernehmen, umsortieren und entfernen. Die EVE-Anmeldung bleibt im Tool, der Server bekommt nur die Liste und behält sie nicht nach dem Trennen. Ändern geht nur, wenn die Steuerbefehle eingeschaltet sind.
+- **Einstellungen auf dem Server bearbeiten (nur Streambot-Server):** Unter *Dienste → Giveaway-Tool* stehen dort auch die Einstellungen des Tools. Kanal, Port, Tokens, Schlüssel und die Verbindung zum Server selbst bleiben im Programm; der Server sieht höchstens, ob ein Schlüssel eingetragen ist. Auch das geht nur mit eingeschalteten Steuerbefehlen.
 
 Getestet gegen den Streambot-Server (Anmeldung mit Passwort, Benutzerpfad, Chat über Test-Ereignisse, Code-Trigger mit Actions, Steuerbefehle, falsches Passwort, Neustart des Servers).
 
@@ -271,6 +272,7 @@ Ohne Fenster nur den Overlay-Server starten (zum Testen): `CyberGiveaway --headl
 
 | Version | Änderungen |
 |---|---|
+| 0.0.21 | Einstellungen auf dem Streambot-Server bearbeiten: *Dienste → Giveaway-Tool* |
 | 0.0.20 | Preise auf dem Streambot-Server bearbeiten: Preisliste und EVE-Assets stehen dort unter *Dienste → EVE Online*; neue Steuerbefehle `prizes`, `winners` und `loadassets`; ein gescheiterter Verbindungsaufbau beim EVE-Login wird wiederholt |
 | 0.0.19 | EVE-Dienst des Streambot-Servers: Ist das Tool verbunden, kommen die EVE-Piloten von dort und die eigenen EVE-Einstellungen sind ausgeblendet; das Tool meldet sich im Server unter *Dienste → Meine Tools* |
 | 0.0.18 | Verbindung zum Streambot-Server (streamer-hilfen) bzw. Streamer.bot: Chat lesen und senden ohne OAuth-Token, Code-Trigger `giveaway_…` bei allen Giveaway-Ereignissen, Steuerbefehle aus Actions; Status im Programm und Dock |
