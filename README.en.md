@@ -163,9 +163,11 @@ If you wish, the tool connects to the [streambot server](https://github.com/area
   | `giveaway_prize_expired` | no replacement left in the pool | `oldUser`, `oldUserName`, `prize` |
   | `giveaway_reset` | RESET | – |
 
-- **Control commands from actions:** An action uses *JSON an Overlays* (JSON to overlays; or `CPH.WebsocketBroadcastJson`) to send e.g. `{"giveaway": "toggle"}` – that is START/STOP. Others: `"breach"`, `"reset"`, `{"giveaway": {"cmd": "auto", "enabled": true}}`, `{"giveaway": {"cmd": "claim", "login": "name"}}` (confirm a claim by hand), `{"giveaway": {"cmd": "reroll", "login": "name"}}` (redraw). Keyword, duration and run time come from the settings. Settings can deliberately **not** be changed this way.
+- **Control commands from actions:** An action uses *JSON an Overlays* (JSON to overlays; or `CPH.WebsocketBroadcastJson`) to send e.g. `{"giveaway": "toggle"}` – that is START/STOP. Others: `"breach"`, `"reset"`, `{"giveaway": {"cmd": "auto", "enabled": true}}`, `{"giveaway": {"cmd": "claim", "login": "name"}}` (confirm a claim by hand), `{"giveaway": {"cmd": "reroll", "login": "name"}}` (redraw). Keyword, duration and run time come from the settings. Prizes: `{"giveaway": {"cmd": "prizes", "prizes": [{"name": "Gila", "quantity": 1}], "text": ""}}` replaces the prize list, `{"cmd": "winners", "n": 2}` sets the number of winners, `"loadassets"` reloads the EVE assets. Other settings and the EVE sign-in can deliberately **not** be changed this way.
 
 - **EVE service (streambot server only):** If the *EVE Online* module is installed and switched on in the server under *Offline-Tools* (Offline tools), the tool uses the pilots the server has remembered. Viewers then register with `!ichbin character name` (can be changed in the server), also during the stream. The tool's own `!eve` command is paused meanwhile and its settings are hidden in the program and the dock. If both have an entry, the one from the server applies; pilots of other viewers registered in the tool are kept. If the server fails, the tool's own settings apply again and the pilots taken over stay in the database.
+
+- **Edit prizes on the server (streambot server only):** *Dienste → EVE Online* (Services → EVE Online) shows the prize list and EVE assets of the tool. You can search assets there, add them as prizes, reorder and remove them. The EVE sign-in stays in the tool; the server only receives the list and does not keep it after disconnecting. Changes only work while the control commands are switched on.
 
 Tested against the streambot server (sign-in with password, user path, chat via test events, code triggers with actions, control commands, wrong password, server restart).
 
@@ -271,6 +273,7 @@ Starting only the overlay server without a window (for testing): `CyberGiveaway 
 
 | Version | Changes |
 |---|---|
+| 0.0.20 | Edit prizes on the streambot server: the prize list and EVE assets are shown there under *Dienste → EVE Online* (Services → EVE Online); new control commands `prizes`, `winners` and `loadassets`; a failed connection during the EVE sign-in is retried |
 | 0.0.19 | EVE service of the streambot server: while the tool is connected, the EVE pilots come from there and the tool's own EVE settings are hidden; the tool shows up in the server under *Dienste → Meine Tools* (Services → My tools) |
 | 0.0.18 | Connection to the streambot server (streamer-hilfen) or Streamer.bot: read and send chat without an OAuth token, code triggers `giveaway_…` for all giveaway events, control commands from actions; status in the program and dock |
 | 0.0.17 | Winner and claim display corrected: the dock shows the remaining claim time instead of "Success", the program window "CLAIM TIME", the timer bar runs down with the claim time; after "Redraw" the draw marks the new winner; settings are brought to the values actually used (claim time at least 10 s); dock winner cards translated |

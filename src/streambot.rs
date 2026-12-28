@@ -12,7 +12,8 @@
 //!
 //! Der Streambot-Server kann mehr als Streamer.bot: Das Tool stellt sich mit `ToolAnmelden` vor
 //! (Karte im Tab „Dienste“) und holt sich mit `GetSpielnamen` die EVE-Piloten, die Zuschauer dort
-//! eingetragen haben. Solange das läuft, ruht der eigene EVE-Befehl.
+//! eingetragen haben. Solange das läuft, ruht der eigene EVE-Befehl. Mit `GiveawayPreise` bekommt
+//! er Preisliste und EVE-Assets, damit man die Preise auch dort bearbeiten kann.
 
 use crate::engine::{DockCmd, Inbound, Tone};
 use base64::Engine as _;
@@ -56,6 +57,8 @@ pub struct ServerEve {
 enum Out {
     Say(String),
     Trigger(String, Value),
+    /// Preise und EVE-Assets, nur für den Streambot-Server
+    Prizes(Value),
 }
 
 pub struct Streambot {
@@ -67,7 +70,9 @@ pub struct Streambot {
 }
 
 /// Erlaubte Steuerbefehle aus dem Server – keine Einstellungen, keine Logins.
-pub const REMOTE_CMDS: &[&str] = &["toggle", "breach", "reset", "claim", "reroll", "auto"];
+pub const REMOTE_CMDS: &[&str] = &[
+    "toggle", "breach", "reset", "claim", "reroll", "auto", "prizes", "winners", "loadassets",
+];
 
 impl Streambot {
     pub fn start(settings: Settings, inbound: Sender<Inbound>) -> Self {
@@ -96,6 +101,11 @@ impl Streambot {
     /// Code-Trigger im Server auslösen
     pub fn trigger(&self, name: &str, args: Value) {
         let _ = self.tx.send(Out::Trigger(name.to_string(), args));
+    }
+
+    /// Preisliste und EVE-Assets melden (siehe `Engine::report_prizes`)
+    pub fn prizes(&self, v: Value) {
+        let _ = self.tx.send(Out::Prizes(v));
     }
 
     pub fn stop(&mut self) {
@@ -169,6 +179,7 @@ fn run(
         }
         if was_connected {
             let _ = inbound.send(Inbound::ServerEve(None));
+            let _ = inbound.send(Inbound::ServerPrizes(false));
         }
         if stop.load(Ordering::Relaxed) {
             break;
@@ -320,6 +331,7 @@ fn session(
             json!({"request": "Subscribe", "id": "sub2", "events": {"Offline": ["Spielnamen"]}}),
         )?;
         send(&mut ws, eve_request())?;
+        let _ = inbound.send(Inbound::ServerPrizes(true));
     }
     let name = hello["info"]["name"].as_str().unwrap_or("Streambot").to_string();
     connected.store(true, Ordering::Relaxed);
@@ -360,6 +372,11 @@ fn session(
                             "request": "ExecuteCodeTrigger", "id": format!("t{next_id}"),
                             "triggerName": name, "args": args,
                         }),
+                        Out::Prizes(mut v) => {
+                            v["request"] = json!("GiveawayPreise");
+                            v["id"] = json!(PRIZES_ID);
+                            v
+                        }
                     };
                     send(&mut ws, msg)?;
                 }
@@ -377,6 +394,11 @@ fn session(
                     send(&mut ws, eve_request())?;
                 } else if v["id"] == EVE_ID {
                     let _ = inbound.send(Inbound::ServerEve(server_eve(&v)));
+                } else if v["id"] == PRIZES_ID {
+                    // Ältere Server kennen die Preise nicht
+                    if v["status"] != "ok" {
+                        let _ = inbound.send(Inbound::ServerPrizes(false));
+                    }
                 } else if v.get("event").is_some() {
                     handle_event(&v, s, inbound);
                 } else if v["status"] == "error" {
@@ -401,6 +423,7 @@ fn send(ws: &mut Ws, v: Value) -> Result<(), String> {
 }
 
 const EVE_ID: &str = "eve";
+const PRIZES_ID: &str = "preise";
 
 fn eve_request() -> Value {
     json!({"request": "GetSpielnamen", "id": EVE_ID, "spiel": "eve"})
@@ -577,7 +600,16 @@ mod tests {
             remote_cmd(&json!({"giveaway": {"cmd": "claim", "login": "anna"}})),
             Some(DockCmd::Claim { .. })
         ));
-        // Einstellungen dürfen nicht von außen kommen
+        let Some(DockCmd::Prizes { prizes, text }) = remote_cmd(&json!({"giveaway": {"cmd": "prizes",
+            "prizes": [{"name": "Gila", "quantity": 2, "type_id": 17715, "item_id": 5}], "text": ""}}))
+        else {
+            panic!("Preise")
+        };
+        assert_eq!((prizes[0].name.as_str(), prizes[0].item_id, text.as_str()), ("Gila", Some(5), ""));
+        assert!(matches!(remote_cmd(&json!({"giveaway": "loadassets"})), Some(DockCmd::LoadAssets)));
+        // Einstellungen und Anmeldungen dürfen nicht von außen kommen
+        assert!(remote_cmd(&json!({"giveaway": "ssologout"})).is_none());
+        assert!(remote_cmd(&json!({"giveaway": "ssoconnect"})).is_none());
         assert!(remote_cmd(&json!({"giveaway": {"cmd": "settings", "settings": {}}})).is_none());
         assert!(remote_cmd(&json!({"andere": 1})).is_none());
     }

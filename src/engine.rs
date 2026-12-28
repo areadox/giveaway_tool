@@ -46,6 +46,8 @@ pub enum Inbound {
     Log(String, Tone),
     /// EVE-Dienst des Streambot-Servers (None = nicht da, getrennt oder ausgeschaltet)
     ServerEve(Option<crate::streambot::ServerEve>),
+    /// Der Streambot-Server ist verbunden und nimmt Preise entgegen
+    ServerPrizes(bool),
     EveDone {
         login: String,
         ign: Option<String>,
@@ -541,6 +543,16 @@ pub struct Engine {
     pub assets_status: String,
     pub assets_loading: bool,
     pub assets_version: u64,
+    /// zählt nur, wenn sich die Liste selbst ändert
+    assets_rev: u64,
+    /// zählt jede Änderung an Preisliste und Beschreibung
+    pub prizes_version: u64,
+    /// Nimmt der Streambot-Server Preise entgegen?
+    server_prizes: bool,
+    /// zuletzt gemeldeter Stand, siehe `report_prizes`
+    prizes_seen: PrizeStamp,
+    prizes_sent: Option<PrizeStamp>,
+    assets_sent: Option<u64>,
     tx: Sender<Inbound>,
     rx: Receiver<Inbound>,
     reader: TwitchReader,
@@ -574,6 +586,13 @@ pub struct Engine {
 fn stamp() -> String {
     chrono::Local::now().format("%H:%M:%S").to_string()
 }
+
+/// Woran sich erkennen lässt, ob sich an Preisen oder EVE-Assets etwas geändert hat:
+/// `prizes_version`, `assets_version`, Gewinnerzahl, mit EVE verbunden, Client-ID eingetragen
+type PrizeStamp = (u64, u64, u32, bool, bool);
+
+/// So viele Preise nimmt das Tool höchstens an, mehr Gewinner gibt es nicht
+const MAX_PRIZES: usize = 100;
 
 /// Quelle der Zuordnungen, die vom Streambot-Server kommen
 const FROM_SERVER: &str = "server";
@@ -626,6 +645,12 @@ impl Engine {
             assets_status: t!("Noch nicht geladen").into(),
             assets_loading: false,
             assets_version: 0,
+            assets_rev: 0,
+            prizes_version: 0,
+            server_prizes: false,
+            prizes_seen: PrizeStamp::default(),
+            prizes_sent: None,
+            assets_sent: None,
             tx,
             rx,
             reader,
@@ -1514,6 +1539,7 @@ impl Engine {
     pub fn set_prizes(&mut self, prizes: Vec<Prize>, text: String) {
         self.cfg.prizes = prizes;
         self.cfg.prize_text = text;
+        self.prizes_version += 1;
         if let Err(e) = config::save(&config::config_path(), &self.cfg) {
             self.log(t!("Preise nicht gespeichert: {e}", e = e), Tone::Red);
         }
@@ -1938,6 +1964,11 @@ impl Engine {
                 Inbound::Chat { user, msg } => self.handle_chat(user, msg),
                 Inbound::Log(t, tone) => self.log(t, tone),
                 Inbound::ServerEve(e) => self.set_server_eve(e),
+                Inbound::ServerPrizes(on) => {
+                    self.server_prizes = on;
+                    self.prizes_sent = None;
+                    self.assets_sent = None;
+                }
                 Inbound::Dock(DockCmd::Settings { settings }, reply) => {
                     // Erst prüfen und antworten, dann übernehmen: ein Port-Wechsel
                     // startet den Webserver neu, über den die Antwort gerade läuft.
@@ -1962,6 +1993,10 @@ impl Engine {
                     }
                 }
                 Inbound::Dock(cmd, reply) => {
+                    // Der Server wartet nach einer Änderung auf den neuen Stand, auch wenn er gleich bleibt
+                    if matches!(cmd, DockCmd::Prizes { .. } | DockCmd::Winners { .. } | DockCmd::LoadAssets) {
+                        self.prizes_sent = None;
+                    }
                     let result = self.handle_dock(cmd);
                     if let Some(r) = reply {
                         let _ = r.send(result);
@@ -2005,6 +2040,7 @@ impl Engine {
                                 Tone::Cyan,
                             );
                             self.assets = rows;
+                            self.assets_rev += 1;
                         }
                         Err(e) => {
                             self.assets_status = t!("Laden fehlgeschlagen: {e}", e = e);
@@ -2236,6 +2272,51 @@ impl Engine {
         }
     }
 
+    /// Preise und EVE-Assets an den Streambot-Server melden, wenn sich etwas geändert hat. Die
+    /// Assets können Tausende sein und gehen nur mit, wenn die Liste neu ist.
+    fn report_prizes(&mut self) {
+        let c = &self.cfg;
+        let stamp = (
+            self.prizes_version,
+            self.assets_version,
+            c.winners.max(1),
+            self.sso_connected(),
+            !c.eve_sso_client_id.trim().is_empty(),
+        );
+        if stamp != self.prizes_seen {
+            self.prizes_seen = stamp;
+            self.dirty = true;
+        }
+        if !self.server_prizes || self.prizes_sent == Some(stamp) {
+            return;
+        }
+        let Some(s) = &self.streambot else { return };
+        let mut v = serde_json::json!({
+            "preise": c.prizes, "text": c.prize_text, "gewinner": stamp.2,
+            "steuerbar": s.settings.control,
+            "eve": {
+                "eingerichtet": stamp.4, "verbunden": stamp.3, "charakter": c.eve_sso_character_name,
+                "stand": self.assets_status, "laedt": self.assets_loading,
+            },
+        });
+        if self.assets_sent != Some(self.assets_rev) {
+            v["assets"] = serde_json::json!(self.assets);
+            self.assets_sent = Some(self.assets_rev);
+        }
+        s.prizes(v);
+        self.prizes_sent = Some(stamp);
+    }
+
+    /// Wo ein Item liegt, aus der bisherigen Preisliste oder den geladenen Assets
+    fn item_location(&self, item_id: i64) -> Option<String> {
+        self.cfg
+            .prizes
+            .iter()
+            .find(|p| p.item_id == Some(item_id))
+            .and_then(|p| p.location.clone())
+            .or_else(|| self.assets.iter().find(|a| a.item_id == item_id).map(|a| a.location.clone()))
+    }
+
     // ------------------------------------------------------------ OBS-Dock
 
     fn handle_dock(&mut self, cmd: DockCmd) -> DockReply {
@@ -2285,8 +2366,13 @@ impl Engine {
                 let prizes = prizes
                     .into_iter()
                     .filter(|p| !p.name.trim().is_empty())
+                    .take(MAX_PRIZES)
                     .map(|mut p| {
                         p.quantity = p.quantity.max(1);
+                        // Der Streambot-Server schickt den Lagerort nicht mit
+                        if p.location.is_none() {
+                            p.location = p.item_id.and_then(|id| self.item_location(id));
+                        }
                         p
                     })
                     .collect();
@@ -2628,6 +2714,7 @@ impl Engine {
                 }
             }
         }
+        self.report_prizes();
         self.publish();
     }
 
@@ -2930,6 +3017,7 @@ impl Engine {
         self.cfg.eve_sso_character_name.clear();
         let _ = config::save(&config::config_path(), &self.cfg);
         self.assets.clear();
+        self.assets_rev += 1;
         self.assets_status = "Abgemeldet".into();
         self.assets_version += 1;
         self.log(t!("EVE-Anmeldung entfernt."), Tone::Yellow);
@@ -3154,6 +3242,38 @@ mod tests {
         assert!(e.db.get_user("bob").is_none());
         let d = e.db.get_user("dora").unwrap();
         assert_eq!((d.eve_character_name.as_deref(), d.source.as_deref()), (Some("Pilot B"), Some(FROM_SERVER)));
+        e.shutdown();
+    }
+
+    #[test]
+    fn preise_vom_streambot_server() {
+        let dir = std::env::temp_dir().join(format!("cg-sbprize-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Db::open(&dir.join("g.db")).unwrap();
+        let mut e = Engine::new(Config { web_port: 19066, sound: false, ..Default::default() }, db);
+        e.assets = vec![AssetRow {
+            item_id: 5,
+            type_id: 17715,
+            name: "Gila".into(),
+            quantity: 1,
+            location: "Jita › Preis-Box".into(),
+        }];
+        let p = |name: &str, quantity, item_id| Prize { name: name.into(), quantity, item_id, ..Default::default() };
+        let before = e.prizes_version;
+        let prizes = vec![p("Gila", 0, Some(5)), p(" ", 1, None), p("500 Mio. ISK", 1, None)];
+        e.handle_dock(DockCmd::Prizes { prizes, text: " ".into() }).unwrap();
+        assert_eq!(e.cfg.prizes.len(), 2, "leere Namen fallen weg");
+        assert_eq!((e.cfg.prizes[0].quantity, e.cfg.prize_text.as_str()), (1, ""));
+        assert_eq!(e.cfg.prizes[0].location.as_deref(), Some("Jita › Preis-Box"));
+        assert!(e.prizes_version > before);
+        // Der Ort bleibt, auch wenn die Assets nicht mehr geladen sind
+        e.assets.clear();
+        e.handle_dock(DockCmd::Prizes { prizes: vec![p("Gila", 2, Some(5))], text: String::new() }).unwrap();
+        assert_eq!(e.cfg.prizes[0].location.as_deref(), Some("Jita › Preis-Box"));
+        // Ohne Server wird nichts gemeldet
+        e.tick();
+        assert!(e.prizes_sent.is_none());
         e.shutdown();
     }
 
