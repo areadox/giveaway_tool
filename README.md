@@ -163,6 +163,8 @@ Das Tool verbindet sich auf Wunsch mit dem [Streambot-Server](https://github.com
 
 - **Steuerbefehle aus Actions:** Eine Action schickt mit *JSON an Overlays* (bzw. `CPH.WebsocketBroadcastJson`) z. B. `{"giveaway": "toggle"}` – das ist START/STOP. Weitere: `"breach"`, `"reset"`, `{"giveaway": {"cmd": "auto", "enabled": true}}`, `{"giveaway": {"cmd": "claim", "login": "name"}}` (Claim von Hand bestätigen), `{"giveaway": {"cmd": "reroll", "login": "name"}}` (neu ziehen). Keyword, Dauer und Run-Zeit kommen dabei aus den Einstellungen. Einstellungen lassen sich so bewusst **nicht** ändern.
 
+- **EVE-Dienst (nur Streambot-Server):** Ist im Server unter *Offline-Tools* das Modul *EVE Online* installiert und eingeschaltet, nimmt das Tool die Piloten, die sich der Server gemerkt hat. Zuschauer tragen sich dann mit `!ichbin Charaktername` ein (im Server änderbar), auch während des Streams. Der eigene Befehl `!eve` ruht so lange, seine Einstellungen sind in Programm und Dock ausgeblendet. Beim Zusammentreffen gilt der Eintrag vom Server; selbst eingetragene Piloten anderer Zuschauer bleiben erhalten. Fällt der Server aus, gelten wieder die eigenen Einstellungen, die übernommenen Piloten bleiben in der Datenbank.
+
 Getestet gegen den Streambot-Server (Anmeldung mit Passwort, Benutzerpfad, Chat über Test-Ereignisse, Code-Trigger mit Actions, Steuerbefehle, falsches Passwort, Neustart des Servers).
 
 ## Konfiguration (`config.json`)
@@ -267,6 +269,7 @@ Ohne Fenster nur den Overlay-Server starten (zum Testen): `CyberGiveaway --headl
 
 | Version | Änderungen |
 |---|---|
+| 0.0.19 | EVE-Dienst des Streambot-Servers: Ist das Tool verbunden, kommen die EVE-Piloten von dort und die eigenen EVE-Einstellungen sind ausgeblendet; das Tool meldet sich im Server unter *Dienste → Meine Tools* |
 | 0.0.18 | Verbindung zum Streambot-Server (streamer-hilfen) bzw. Streamer.bot: Chat lesen und senden ohne OAuth-Token, Code-Trigger `giveaway_…` bei allen Giveaway-Ereignissen, Steuerbefehle aus Actions; Status im Programm und Dock |
 | 0.0.17 | Gewinner- und Claim-Anzeige korrigiert: Dock zeigt die Claim-Restzeit statt „Erfolg“, Programmfenster „CLAIM-ZEIT“, Timer-Leiste läuft mit der Claim-Zeit ab; nach „Neu ziehen“ markiert die Auslosung den neuen Gewinner; Einstellungen werden auf die tatsächlich verwendeten Werte gebracht (Claim-Zeit mind. 10 s); Dock-Gewinnerkarten übersetzt |
 | 0.0.16 | Claim-Funktion (Gewinn mit `!claim` bestätigen, sonst automatisch neu ziehen; Bestätigen/Neu ziehen von Hand); Gewinner-Anzeige auch im normalen Modus nach einstellbarer Zeit ausblenden; Sounds über die OBS-Browserquelle statt über das System |

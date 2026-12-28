@@ -44,6 +44,8 @@ pub enum Inbound {
         msg: String,
     },
     Log(String, Tone),
+    /// EVE-Dienst des Streambot-Servers (None = nicht da, getrennt oder ausgeschaltet)
+    ServerEve(Option<crate::streambot::ServerEve>),
     EveDone {
         login: String,
         ign: Option<String>,
@@ -545,6 +547,9 @@ pub struct Engine {
     sender: TwitchSender,
     /// Verbindung zum Streambot-Server (wenn eingeschaltet)
     streambot: Option<crate::streambot::Streambot>,
+    /// Befehl, mit dem sich Zuschauer beim Server mit ihrem EVE-Piloten eintragen; solange
+    /// gesetzt, ruht der eigene EVE-Befehl
+    pub server_eve: Option<String>,
     overlay: Option<OverlayServer>,
     igns: Option<regex::Regex>,
     eve_cache: HashMap<String, String>,
@@ -570,6 +575,9 @@ fn stamp() -> String {
     chrono::Local::now().format("%H:%M:%S").to_string()
 }
 
+/// Quelle der Zuordnungen, die vom Streambot-Server kommen
+const FROM_SERVER: &str = "server";
+
 impl Engine {
     pub fn new(cfg: Config, db: Db) -> Self {
         let (tx, rx) = mpsc::channel();
@@ -587,6 +595,7 @@ impl Engine {
         let keyword = cfg.keyword_or_default();
         let mut e = Self {
             streambot,
+            server_eve: None,
             cfg,
             db,
             phase: Phase::Ready,
@@ -1731,6 +1740,9 @@ impl Engine {
             self.handle_game_link(user, g, arg.trim().to_string());
             return;
         }
+        if self.server_eve.is_some() {
+            return;
+        }
         let cmd = self.cfg.eve_command_or_default().to_lowercase();
         if lower == cmd {
             self.handle_eve_link(user, String::new());
@@ -1743,9 +1755,14 @@ impl Engine {
     /// Schlägt Charakter-ID, Corp und Allianz zu einem IGN über ESI nach und
     /// speichert sie (Quelle bleibt erhalten).
     pub fn resolve_id(&mut self, login: String, name: String) {
+        self.resolve_ids(vec![(login, name)]);
+    }
+
+    /// Mehrere nacheinander, damit ESI nicht mit Anfragen überhäuft wird.
+    fn resolve_ids(&mut self, todo: Vec<(String, String)>) {
         let tx = self.tx.clone();
         let db = self.db.clone();
-        std::thread::spawn(move || {
+        std::thread::spawn(move || for (login, name) in todo {
             let msg = match esi::validate_character(&name) {
                 Ok(info) => {
                     let old = db.get_user(&login).unwrap_or_default();
@@ -1794,16 +1811,80 @@ impl Engine {
             })
             .collect();
         let n = todo.len();
-        for (login, name) in todo {
-            self.resolve_id(login, name);
-        }
         if n > 0 {
+            self.resolve_ids(todo);
             self.log(
                 t!("Suche Charakter-IDs für {n} Zuordnung(en) …", n = n),
                 Tone::Cyan,
             );
         }
         n
+    }
+
+    /// EVE-Dienst des Servers übernehmen: Seine Piloten kommen in die eigene Datenbank, damit
+    /// Overlay, Fenster und Dock sie wie die selbst eingetragenen zeigen. Ohne Server bleiben sie
+    /// dort als letzter Stand stehen.
+    fn set_server_eve(&mut self, eve: Option<crate::streambot::ServerEve>) {
+        let command = eve.as_ref().map(|e| e.command.clone());
+        if self.server_eve.is_some() != command.is_some() {
+            self.log(
+                if command.is_some() {
+                    t!("EVE läuft über den Streambot-Server, der eigene EVE-Befehl ruht.")
+                } else {
+                    t!("EVE läuft wieder über das Tool.")
+                },
+                Tone::Cyan,
+            );
+        }
+        self.server_eve = command;
+        self.dirty = true;
+        let Some(eve) = eve else { return };
+        let names: HashMap<String, String> = eve.names.into_iter().collect();
+        let same = |a: &Option<String>, b: &str| {
+            a.as_ref().is_some_and(|a| a.to_lowercase() == b.to_lowercase())
+        };
+        let mut known = HashMap::new();
+        let mut changed = false;
+        for u in self.db.list_users() {
+            let login = crate::db::clean_login(&u.twitch_login);
+            // Im Server vergessen, oder der Pilot gehört dort jemand anderem
+            let gone = u.source.as_deref() == Some(FROM_SERVER)
+                || names.values().any(|n| same(&u.eve_character_name, n));
+            if gone && !names.contains_key(&login) {
+                changed |= self.db.delete_user(&login).is_ok();
+            } else {
+                known.insert(login, u);
+            }
+        }
+        let mut todo = Vec::new();
+        for (login, name) in names {
+            let old = known.get(&login);
+            let unchanged = old.is_some_and(|u| same(&u.eve_character_name, &name));
+            if unchanged && old.is_some_and(|u| u.eve_character_id.is_some()) {
+                continue;
+            }
+            if !unchanged {
+                let r = self.db.upsert_user(&NewUser {
+                    twitch_login: login.clone(),
+                    eve_character_name: Some(name.clone()),
+                    twitch_id: old.and_then(|u| u.twitch_id.clone()),
+                    source: Some(FROM_SERVER.into()),
+                    ..Default::default()
+                });
+                if let Err(e) = r {
+                    self.log(t!("EVE-Verknüpfung @{login} fehlgeschlagen: {a1}", login = login, a1 = e), Tone::Yellow);
+                    continue;
+                }
+                changed = true;
+            }
+            todo.push((login, name));
+        }
+        if changed {
+            self.refresh_igns();
+        }
+        if !todo.is_empty() {
+            self.resolve_ids(todo);
+        }
     }
 
     fn handle_eve_link(&mut self, login: String, name: String) {
@@ -1856,6 +1937,7 @@ impl Engine {
             match item {
                 Inbound::Chat { user, msg } => self.handle_chat(user, msg),
                 Inbound::Log(t, tone) => self.log(t, tone),
+                Inbound::ServerEve(e) => self.set_server_eve(e),
                 Inbound::Dock(DockCmd::Settings { settings }, reply) => {
                     // Erst prüfen und antworten, dann übernehmen: ein Port-Wechsel
                     // startet den Webserver neu, über den die Antwort gerade läuft.
@@ -2402,6 +2484,7 @@ impl Engine {
             })).collect::<Vec<_>>(),
             "winner_hidden": self.winner_hidden,
             "streambot": self.streambot_connected(),
+            "server_eve": self.server_eve,
             "claim_total": self.claim_secs(),
             "claim_cmd": self.cfg.claim_command_or_default(),
             "winners_count": self.cfg.winners.max(1),
@@ -3023,6 +3106,54 @@ mod tests {
         assert!(!json.to_lowercase().contains("bobby pilot"));
         e.reset();
         assert_eq!(e.phase, Phase::Ready);
+        e.shutdown();
+    }
+
+    #[test]
+    fn eve_vom_streambot_server() {
+        let dir = std::env::temp_dir().join(format!("cg-sbeve-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Db::open(&dir.join("g.db")).unwrap();
+        // mit Charakter-ID, damit der Test nicht bei ESI nachfragt
+        for (login, name, id) in [("anna", "Pilot A", 1), ("bob", "Pilot B", 2), ("carl", "Pilot C", 3)] {
+            db.upsert_user(&NewUser {
+                twitch_login: login.into(),
+                eve_character_name: Some(name.into()),
+                eve_character_id: Some(id),
+                source: Some(if login == "carl" { FROM_SERVER } else { "esi-chat" }.into()),
+                ..Default::default()
+            })
+            .unwrap();
+        }
+        let cfg = Config { web_port: 18966, sound: false, eve_enabled: true, ..Default::default() };
+        let mut e = Engine::new(cfg, db);
+        let eve = |command: &str, names: &[(&str, &str)]| {
+            Some(crate::streambot::ServerEve {
+                command: command.into(),
+                names: names.iter().map(|(l, n)| (l.to_string(), n.to_string())).collect(),
+            })
+        };
+        e.tx.send(Inbound::ServerEve(eve("!ichbin", &[("anna", "pilot a")]))).unwrap();
+        e.tick();
+        assert_eq!(e.server_eve.as_deref(), Some("!ichbin"));
+        assert_eq!(e.db.get_user("anna").unwrap().eve_character_id, Some(1), "unverändert");
+        assert!(e.db.get_user("bob").is_some(), "selbst eingetragen, bleibt");
+        assert!(e.db.get_user("carl").is_none(), "im Server vergessen");
+        // der eigene Befehl ruht: keine Antwort „Bitte einen EVE-Charakternamen angeben“
+        e.handle_chat("bob".into(), "!eve Pilot X".into());
+        assert_eq!(e.db.get_user("bob").unwrap().eve_character_name.as_deref(), Some("Pilot B"));
+        assert!(e.dock_json().contains("\"server_eve\":\"!ichbin\""));
+
+        e.tx.send(Inbound::ServerEve(None)).unwrap();
+        e.tick();
+        assert!(e.server_eve.is_none());
+        assert!(e.db.get_user("anna").is_some(), "Stand bleibt ohne Server");
+        // Im Server gehört der Pilot jemand anderem
+        e.set_server_eve(eve("", &[("dora", "Pilot B")]));
+        assert!(e.db.get_user("bob").is_none());
+        let d = e.db.get_user("dora").unwrap();
+        assert_eq!((d.eve_character_name.as_deref(), d.source.as_deref()), (Some("Pilot B"), Some(FROM_SERVER)));
         e.shutdown();
     }
 
