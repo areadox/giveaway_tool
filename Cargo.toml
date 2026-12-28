@@ -1,6 +1,6 @@
 [package]
 name = "cyber-giveaway"
-version = "0.0.19"
+version = "0.0.20"
 edition = "2021"
 description = "Twitch-Giveaway-Tool mit OBS-Overlay und simuliertem Matrix-Run im Shadowrun-Stil"
 license = "GPL-3.0-or-later"

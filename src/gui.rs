@@ -94,6 +94,7 @@ struct Settings {
     history: Vec<HistoryRow>,
     prizes: Vec<Prize>,
     prize_text: String,
+    prizes_seen: u64,
     client_id: String,
     asset_search: String,
     assets_seen: u64,
@@ -226,6 +227,7 @@ impl GuiApp {
             show_token: false,
             prizes: e.cfg.prizes.clone(),
             prize_text: e.cfg.prize_text.clone(),
+            prizes_seen: e.prizes_version,
             client_id: e.cfg.eve_sso_client_id.clone(),
             asset_search: String::new(),
             assets_seen: e.assets_version,
@@ -706,6 +708,12 @@ impl GuiApp {
                 // DB-Änderungen aus dem Chat übernehmen
                 {
                     let e = engine.lock().expect("engine");
+                    // Preise, die im Dock oder auf dem Streambot-Server geändert wurden
+                    if e.prizes_version != st.prizes_seen {
+                        st.prizes_seen = e.prizes_version;
+                        st.prizes = e.cfg.prizes.clone();
+                        st.prize_text = e.cfg.prize_text.clone();
+                    }
                     if e.db_version != st.db_seen {
                         st.db_seen = e.db_version;
                         st.rows = e.db.list_users();
