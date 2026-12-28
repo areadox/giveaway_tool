@@ -9,6 +9,10 @@
 //! - Code-Trigger bei Giveaway-Ereignissen (`ExecuteCodeTrigger`, Namen `giveaway_…`),
 //! - Steuerbefehle aus Actions: `General.Custom` mit `{"giveaway": "breach"}`
 //!   (z. B. per „JSON an Overlays“ bzw. `CPH.WebsocketBroadcastJson`).
+//!
+//! Der Streambot-Server kann mehr als Streamer.bot: Das Tool stellt sich mit `ToolAnmelden` vor
+//! (Karte im Tab „Dienste“) und holt sich mit `GetSpielnamen` die EVE-Piloten, die Zuschauer dort
+//! eingetragen haben. Solange das läuft, ruht der eigene EVE-Befehl.
 
 use crate::engine::{DockCmd, Inbound, Tone};
 use base64::Engine as _;
@@ -37,6 +41,15 @@ pub struct Settings {
     pub control: bool,
     /// Kanal aus den Einstellungen (falls der Server keinen meldet)
     pub channel: String,
+}
+
+/// EVE-Dienst des Servers (EVE-Modul seiner Offline-Tools)
+#[derive(Clone, Debug, PartialEq)]
+pub struct ServerEve {
+    /// Damit tragen sich Zuschauer ein, leer = im Server abgewählt
+    pub command: String,
+    /// (Twitch-Login, Pilot)
+    pub names: Vec<(String, String)>,
 }
 
 /// Was an den Server geht
@@ -153,6 +166,9 @@ fn run(
         let was_connected = connected.swap(false, Ordering::Relaxed);
         if s.chat {
             crate::chat::set_connected(false, "");
+        }
+        if was_connected {
+            let _ = inbound.send(Inbound::ServerEve(None));
         }
         if stop.load(Ordering::Relaxed) {
             break;
@@ -292,6 +308,19 @@ fn session(
             }
         }
     }
+    // Vorstellen; Streamer.bot und ältere Server kennen das nicht, dann bleibt alles beim Alten
+    send(
+        &mut ws,
+        json!({"request": "ToolAnmelden", "id": "tool", "tool": "giveaway_tool",
+            "name": "Giveaway-Tool", "version": crate::update::VERSION}),
+    )?;
+    if wait_reply(&mut ws, "tool", s, inbound).is_ok_and(|r| r["status"] == "ok") {
+        send(
+            &mut ws,
+            json!({"request": "Subscribe", "id": "sub2", "events": {"Offline": ["Spielnamen"]}}),
+        )?;
+        send(&mut ws, eve_request())?;
+    }
     let name = hello["info"]["name"].as_str().unwrap_or("Streambot").to_string();
     connected.store(true, Ordering::Relaxed);
     if s.chat {
@@ -344,7 +373,11 @@ fn session(
         }
         match read_json(&mut ws, Instant::now())? {
             Some(v) => {
-                if v.get("event").is_some() {
+                if v["event"]["source"] == "Offline" && v["event"]["type"] == "Spielnamen" {
+                    send(&mut ws, eve_request())?;
+                } else if v["id"] == EVE_ID {
+                    let _ = inbound.send(Inbound::ServerEve(server_eve(&v)));
+                } else if v.get("event").is_some() {
                     handle_event(&v, s, inbound);
                 } else if v["status"] == "error" {
                     let what = v["id"].as_str().unwrap_or("");
@@ -365,6 +398,27 @@ fn session(
 fn send(ws: &mut Ws, v: Value) -> Result<(), String> {
     ws.send(Message::Text(v.to_string().into()))
         .map_err(|e| e.to_string())
+}
+
+const EVE_ID: &str = "eve";
+
+fn eve_request() -> Value {
+    json!({"request": "GetSpielnamen", "id": EVE_ID, "spiel": "eve"})
+}
+
+/// Antwort auf [`eve_request`]; `None`, wenn das EVE-Modul im Server fehlt oder aus ist.
+fn server_eve(v: &Value) -> Option<ServerEve> {
+    if v["status"] != "ok" || v["an"] != true {
+        return None;
+    }
+    let names = v["namen"].as_array().into_iter().flatten().filter_map(|x| {
+        let text = |k: &str| x[k].as_str().map(str::trim).filter(|t| !t.is_empty());
+        Some((crate::db::clean_login(text("login")?), text("name")?.to_string()))
+    });
+    Some(ServerEve {
+        command: v["befehl"].as_str().unwrap_or("").to_string(),
+        names: names.collect(),
+    })
 }
 
 /// Ein Ereignis vom Server verarbeiten
@@ -502,6 +556,17 @@ mod tests {
         assert_eq!(line["emotes"], "25:3-7");
         assert_eq!(line["badges"], json!(["moderator"]));
         assert_eq!(line["id"], "m1");
+    }
+
+    #[test]
+    fn eve_vom_server() {
+        let v = json!({"id": "eve", "status": "ok", "an": true, "befehl": "!ichbin",
+            "namen": [{"login": "Anna", "name": "Pilot A"}, {"login": "", "name": "x"}]});
+        let e = server_eve(&v).unwrap();
+        assert_eq!(e.command, "!ichbin");
+        assert_eq!(e.names, vec![("anna".to_string(), "Pilot A".to_string())]);
+        assert!(server_eve(&json!({"id": "eve", "status": "ok", "an": false, "namen": []})).is_none());
+        assert!(server_eve(&json!({"id": "eve", "status": "error", "error": "x"})).is_none());
     }
 
     #[test]

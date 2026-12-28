@@ -235,8 +235,9 @@ summary{cursor:pointer;padding:8px 10px;font-weight:600}
     </div>
     <h3>EVE</h3>
     <div class="form">
-      <label class="chk"><input type="checkbox" name="eve_enabled"> EVE-Modus (Befehl im Chat)</label>
-      <label for="s_evecmd">Befehl</label><input type="text" id="s_evecmd" name="eve_command">
+      <div class="hint" id="s_eve_server" hidden></div>
+      <label class="chk eve-eigen"><input type="checkbox" name="eve_enabled"> EVE-Modus (Befehl im Chat)</label>
+      <label class="eve-eigen" for="s_evecmd">Befehl</label><input class="eve-eigen" type="text" id="s_evecmd" name="eve_command">
       <label class="chk"><input type="checkbox" name="hide_eve_names"> Spielnamen und Porträts im Overlay verbergen</label>
     </div>
     <h3>Spielnamen anderer Spiele</h3>
@@ -359,6 +360,9 @@ $('auto').onchange=e=>send({cmd:'auto',enabled:e.target.checked});
 
 function render(){
   {const el=$('s_sb_state');if(el){const v=(S||{}).streambot;el.textContent=v==null?'':v?'● '+T('verbunden'):'● '+T('getrennt – neuer Versuch läuft');el.style.color=v?'var(--decker)':'var(--glitch)';}}
+  {const v=(S||{}).server_eve,an=v!=null,el=$('s_eve_server');el.hidden=!an;
+    document.querySelectorAll('.eve-eigen').forEach(e=>{e.style.display=an?'none':'';});
+    if(an)el.textContent=v?T('Läuft über den Streambot-Server. Zuschauer schreiben „{cmd} Charaktername“.',{cmd:v}):T('Läuft über den Streambot-Server. Der Befehl zum Eintragen ist dort abgewählt.');}
   const s=S;
   $('conn').className='conn'+(online?'':' off');
   $('conn').textContent=online?T('Verbunden mit dem Giveaway-Tool'):T('Keine Verbindung – läuft das Giveaway-Tool?');

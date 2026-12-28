@@ -829,7 +829,7 @@ impl GuiApp {
                     .frame(egui::Frame::NONE.fill(BG).inner_margin(12.0))
                     .show(ctx, |ui| match st.tab {
                         Tab::General => general_tab(ui, st, &engine),
-                        Tab::Messages => messages_tab(ui, st),
+                        Tab::Messages => messages_tab(ui, st, &engine),
                         Tab::Prizes => prizes_tab(ui, st, &engine),
                         Tab::Database => database_tab(ui, st, &engine),
                         Tab::Games => games_tab(ui, st, &engine),
@@ -1124,7 +1124,17 @@ fn general_tab(ui: &mut egui::Ui, st: &mut Settings, engine: &Arc<Mutex<Engine>>
     });
 }
 
-fn messages_tab(ui: &mut egui::Ui, st: &mut Settings) {
+/// Statt der eigenen EVE-Einstellungen, solange der Streambot-Server das übernimmt
+fn server_eve_text(cmd: &str) -> String {
+    if cmd.is_empty() {
+        t!("Läuft über den Streambot-Server. Der Befehl zum Eintragen ist dort abgewählt.")
+    } else {
+        t!("Läuft über den Streambot-Server. Zuschauer schreiben „{cmd} Charaktername“.", cmd = cmd)
+    }
+}
+
+fn messages_tab(ui: &mut egui::Ui, st: &mut Settings, engine: &Arc<Mutex<Engine>>) {
+    let server_eve = engine.lock().expect("engine").server_eve.clone();
     egui::ScrollArea::vertical().show(ui, |ui| {
         egui::Grid::new("messages")
             .num_columns(2)
@@ -1147,19 +1157,27 @@ fn messages_tab(ui: &mut egui::Ui, st: &mut Settings) {
                     false,
                     t!("Platzhalter {winner}"),
                 );
-                ui.label(RichText::new(t!("EVE-Modus")).color(CYAN));
-                ui.checkbox(&mut d.eve_enabled, t!("aktiv"));
-                ui.end_row();
+                if let Some(cmd) = &server_eve {
+                    ui.label(RichText::new(t!("EVE-Modus")).color(CYAN));
+                    ui.label(RichText::new(server_eve_text(cmd)).color(GREEN));
+                    ui.end_row();
+                } else {
+                    ui.label(RichText::new(t!("EVE-Modus")).color(CYAN));
+                    ui.checkbox(&mut d.eve_enabled, t!("aktiv"));
+                    ui.end_row();
+                }
                 ui.label(RichText::new(t!("EVE-Namen im Overlay")).color(CYAN));
                 ui.checkbox(&mut d.hide_eve_names, t!("verbergen (kein Porträt, Name als [EVE-NAME])"));
                 ui.end_row();
-                field(
-                    ui,
-                    "EVE-Befehl",
-                    &mut d.eve_command,
-                    false,
-                    &t!("z. B. !eve – Zuschauer schreiben „!eve Charaktername“"),
-                );
+                if server_eve.is_none() {
+                    field(
+                        ui,
+                        "EVE-Befehl",
+                        &mut d.eve_command,
+                        false,
+                        &t!("z. B. !eve – Zuschauer schreiben „!eve Charaktername“"),
+                    );
+                }
             });
         ui.add_space(14.0);
         ui.label(RichText::new(t!("SPIELNAMEN ANDERER SPIELE")).color(GREEN).strong());
