@@ -2963,7 +2963,7 @@ impl Engine {
                         let r = Some(l.refresh_token.clone());
                         (Ok(l), r)
                     }
-                    Err(e) => (Err(t!("{e} – ggf. neu verbinden", e = e)), None),
+                    Err(e) => (Err(e), None),
                 },
             };
             let result = login.and_then(|l| sso::load_assets(&l));

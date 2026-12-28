@@ -169,12 +169,34 @@ pub fn scopes_from_jwt(token: &str) -> Vec<String> {
     }
 }
 
+/// Wiederholt, wenn schon der Verbindungsaufbau scheitert (z. B. von der Gegenseite getrennt).
+/// Dann ist noch nichts gesendet, ein Code oder Token also nicht verbraucht.
+#[allow(clippy::result_large_err)] // ureq::Error ist groß, aber selten
+fn with_retry(
+    pause: Duration,
+    mut send: impl FnMut() -> Result<ureq::Response, ureq::Error>,
+) -> Result<ureq::Response, ureq::Error> {
+    let mut tries = 1;
+    loop {
+        match send() {
+            Err(e) if e.kind() == ureq::ErrorKind::ConnectionFailed && tries < 3 => {
+                std::thread::sleep(pause * tries);
+                tries += 1;
+            }
+            r => return r,
+        }
+    }
+}
+
 fn token_request(form: &[(&str, &str)]) -> Result<Login, String> {
-    let v: Value = agent()
-        .post(TOKEN)
-        .set("Host", "login.eveonline.com")
-        .send_form(form)
-        .map_err(|e| format!("EVE-Login {a1}", a1 = http_err(e)))?
+    let a = agent();
+    let v: Value = with_retry(Duration::from_secs(2), || {
+        a.post(TOKEN).set("Host", "login.eveonline.com").send_form(form)
+    })
+        .map_err(|e| match e {
+            ureq::Error::Status(..) => t!("EVE-Login {e} – ggf. neu verbinden", e = http_err(e)),
+            e => t!("Keine Verbindung zum EVE-Login. Bitte später noch einmal versuchen, deine Anmeldung bleibt gespeichert. ({e})", e = e),
+        })?
         .into_json()
         .map_err(|e| e.to_string())?;
     let access = v
@@ -420,6 +442,36 @@ fn build_rows(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verbindungsaufbau_wird_wiederholt() {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", l.local_addr().unwrap());
+        drop(l);
+        let mut n = 0;
+        let r = with_retry(Duration::ZERO, || {
+            n += 1;
+            agent().post(&url).send_form(&[("a", "b")])
+        });
+        assert!(r.is_err());
+        assert_eq!(n, 3);
+        // Eine Antwort vom Server zählt, auch wenn sie ein Fehler ist
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut c, _) = l.accept().unwrap();
+            let _ = c.read(&mut [0; 2048]);
+            let _ = c.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        });
+        let mut n = 0;
+        let r = with_retry(Duration::ZERO, || {
+            n += 1;
+            agent().post(&url).send_form(&[("a", "b")])
+        });
+        assert!(matches!(r, Err(ureq::Error::Status(400, _))));
+        assert_eq!(n, 1);
+    }
 
     #[test]
     fn pkce_and_url() {
