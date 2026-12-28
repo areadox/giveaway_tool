@@ -46,6 +46,17 @@ pub fn tr(de: &str) -> String {
     de.to_string()
 }
 
+/// Text in beiden Sprachen, für den Streambot-Server (dort wählt jeder seine Sprache selbst)
+pub fn both(de: &str) -> serde_json::Value {
+    let en = table().get(de).map_or(de, String::as_str);
+    serde_json::json!({ "de": de, "en": en })
+}
+
+#[cfg(test)]
+pub fn has_en(de: &str) -> bool {
+    table().contains_key(de)
+}
+
 
 /// `t!("Text")` oder `t!("Hallo {name}", name = x)`.
 macro_rules! t {

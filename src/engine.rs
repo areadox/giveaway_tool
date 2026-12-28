@@ -48,6 +48,13 @@ pub enum Inbound {
     ServerEve(Option<crate::streambot::ServerEve>),
     /// Der Streambot-Server ist verbunden und nimmt Preise entgegen
     ServerPrizes(bool),
+    /// … und Einstellungen
+    ServerSettings(bool),
+    /// Auf dem Server geänderte Einstellungen; `nr` geht in der Antwort zurück
+    SettingsChange {
+        nr: u64,
+        values: serde_json::Map<String, Value>,
+    },
     EveDone {
         login: String,
         ign: Option<String>,
@@ -552,6 +559,12 @@ pub struct Engine {
     /// zuletzt gemeldeter Stand, siehe `report_prizes`
     prizes_seen: PrizeStamp,
     prizes_sent: Option<PrizeStamp>,
+    /// Nimmt der Streambot-Server Einstellungen entgegen? Dazu der zuletzt gemeldete Stand.
+    server_settings: bool,
+    settings_sent: Option<Value>,
+    settings_check: Instant,
+    /// zählt Änderungen vom Server, damit ein offenes Einstellungsfenster sie übernimmt
+    pub settings_version: u64,
     assets_sent: Option<u64>,
     tx: Sender<Inbound>,
     rx: Receiver<Inbound>,
@@ -650,6 +663,10 @@ impl Engine {
             server_prizes: false,
             prizes_seen: PrizeStamp::default(),
             prizes_sent: None,
+            server_settings: false,
+            settings_sent: None,
+            settings_check: Instant::now(),
+            settings_version: 0,
             assets_sent: None,
             tx,
             rx,
@@ -1969,6 +1986,23 @@ impl Engine {
                     self.prizes_sent = None;
                     self.assets_sent = None;
                 }
+                Inbound::ServerSettings(on) => {
+                    self.server_settings = on;
+                    self.settings_sent = None;
+                    self.report_settings(None);
+                }
+                Inbound::SettingsChange { nr, values } => {
+                    let result = if self.cfg.streambot_control {
+                        crate::server_settings::apply(&self.cfg, self.server_eve.is_some(), &values)
+                            .and_then(|c| self.apply_config(c))
+                    } else {
+                        Err(t!("Steuerbefehle sind im Giveaway-Tool ausgeschaltet"))
+                    };
+                    if result.is_ok() {
+                        self.settings_version += 1;
+                    }
+                    self.report_settings(Some((nr, result.err())));
+                }
                 Inbound::Dock(DockCmd::Settings { settings }, reply) => {
                     // Erst prüfen und antworten, dann übernehmen: ein Port-Wechsel
                     // startet den Webserver neu, über den die Antwort gerade läuft.
@@ -2305,6 +2339,28 @@ impl Engine {
         }
         s.prizes(v);
         self.prizes_sent = Some(stamp);
+    }
+
+    /// Einstellungen an den Streambot-Server melden, wenn sich etwas geändert hat, oder als
+    /// Antwort auf eine Änderung von dort (Nummer und Fehler)
+    fn report_settings(&mut self, reply: Option<(u64, Option<String>)>) {
+        self.settings_check = Instant::now();
+        let Some(s) = self.streambot.as_ref().filter(|_| self.server_settings) else { return };
+        let mut v = serde_json::json!({
+            "aenderbar": s.settings.control,
+            "gruppen": crate::server_settings::describe(&self.cfg, self.server_eve.is_some()),
+        });
+        if reply.is_none() && self.settings_sent.as_ref() == Some(&v) {
+            return;
+        }
+        self.settings_sent = Some(v.clone());
+        if let Some((nr, error)) = reply {
+            v["antwort"] = serde_json::json!(nr);
+            if let Some(e) = error {
+                v["fehler"] = Value::String(e);
+            }
+        }
+        s.settings(v);
     }
 
     /// Wo ein Item liegt, aus der bisherigen Preisliste oder den geladenen Assets
@@ -2715,6 +2771,9 @@ impl Engine {
             }
         }
         self.report_prizes();
+        if self.settings_check.elapsed() >= Duration::from_millis(500) {
+            self.report_settings(None);
+        }
         self.publish();
     }
 

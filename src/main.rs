@@ -15,6 +15,7 @@ mod gui;
 mod matrix;
 mod overlay;
 mod prize;
+mod server_settings;
 mod sound;
 mod streambot;
 mod sso;

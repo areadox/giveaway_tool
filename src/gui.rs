@@ -95,6 +95,7 @@ struct Settings {
     prizes: Vec<Prize>,
     prize_text: String,
     prizes_seen: u64,
+    settings_seen: u64,
     client_id: String,
     asset_search: String,
     assets_seen: u64,
@@ -228,6 +229,7 @@ impl GuiApp {
             prizes: e.cfg.prizes.clone(),
             prize_text: e.cfg.prize_text.clone(),
             prizes_seen: e.prizes_version,
+            settings_seen: e.settings_version,
             client_id: e.cfg.eve_sso_client_id.clone(),
             asset_search: String::new(),
             assets_seen: e.assets_version,
@@ -713,6 +715,14 @@ impl GuiApp {
                         st.prizes_seen = e.prizes_version;
                         st.prizes = e.cfg.prizes.clone();
                         st.prize_text = e.cfg.prize_text.clone();
+                    }
+                    // Auf dem Streambot-Server geändert: nicht mit dem alten Stand überschreiben
+                    if e.settings_version != st.settings_seen {
+                        st.settings_seen = e.settings_version;
+                        st.port = e.cfg.web_port.to_string();
+                        st.hack = e.cfg.hack_duration.to_string();
+                        st.games_text = e.cfg.games_text();
+                        st.draft = e.cfg.clone();
                     }
                     if e.db_version != st.db_seen {
                         st.db_seen = e.db_version;
