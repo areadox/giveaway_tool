@@ -92,6 +92,8 @@ impl OverlayServer {
                         .route("/i18n/en.json", get(i18n_en))
                         .route("/api/hello", get(hello))
                         .route("/api/show", axum::routing::post(show_window))
+                        .route("/api/obsws", get(obs_ws))
+                        .route("/obs-start.js", get(obs_start_js))
                         .route("/theme/{file}", get(theme_css))
                         .route("/ws", get(ws_handler))
                         .route("/api/demo", get(demo))
@@ -223,6 +225,21 @@ async fn show_window(ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Response {
     }
     crate::launcher::show_window();
     StatusCode::NO_CONTENT.into_response()
+}
+
+/// Port/Passwort des OBS-WebSocket-Servers für den Startknopf im Dock – nur vom selben PC
+async fn obs_ws(ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Response {
+    if !addr.ip().is_loopback() {
+        return (StatusCode::FORBIDDEN, forbidden()).into_response();
+    }
+    ([("Cache-Control", "no-store")], Json(crate::launcher::obs_ws().to_json())).into_response()
+}
+
+async fn obs_start_js() -> impl IntoResponse {
+    (
+        [("Content-Type", "application/javascript; charset=utf-8"), ("Cache-Control", "no-store")],
+        crate::launcher::OBS_START_JS,
+    )
 }
 
 async fn i18n_en() -> impl IntoResponse {

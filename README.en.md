@@ -124,12 +124,17 @@ In OBS, under **Docks → Custom Browser Docks**, enter a name (e.g. "Giveaway")
 
 ### Starting from OBS
 
-If OBS is already running but the giveaway tool isn't, the dock at `http://localhost:8766/dock` only shows OBS's error page. There are two ways around that (the tool puts the files next to the .exe on start; *Settings → General → Start from OBS* opens the folder and copies the address):
+If OBS is already running but the giveaway tool isn't, the dock at `http://localhost:8766/dock` only shows OBS's error page. The tool puts two files next to the .exe on start (*Settings → General → Start from OBS* opens the folder and copies the dock address):
 
-- **Start dock:** use the file `obs-dock-start.html` as the browser dock URL instead of `http://localhost:8766/dock`, e.g. `file:///C:/Tools/CyberGiveaway/obs-dock-start.html`. While the tool isn't running the dock shows **“▶ Start giveaway tool”**; as soon as the tool runs it switches to the normal dock by itself. If the tool is closed later, the button also appears in the normal dock.
-- **OBS script:** in OBS add `obs-cybergiveaway.lua` under **Tools → Scripts → +**. It starts the tool together with OBS (can be turned off, in the tray by default) and has a “Start giveaway tool now” button.
+1. **OBS script `obs-cybergiveaway.lua`:** add it in OBS under **Tools → Scripts → +**. It starts the tool together with OBS (can be turned off, in the tray by default), has a “Start giveaway tool now” button and registers the hotkey *Start Cyber Giveaway*.
+2. **Enable the OBS WebSocket server:** **Tools → WebSocket Server Settings → “Enable WebSocket server”**. The tool reads port and password from OBS itself (newer OBS versions: `plugin_config/obs-websocket/config.json`, older ones: `global.ini`).
+3. **Start dock `obs-dock-start.html`:** use the file as the browser dock URL instead of `http://localhost:8766/dock`, e.g. `file:///C:/Tools/CyberGiveaway/obs-dock-start.html`. While the tool isn't running, the dock shows **“▶ Start giveaway tool”**. The button triggers the hotkey through the WebSocket server and the script starts the tool. As soon as it runs, the dock switches to the normal dock by itself. If the tool is closed later, the button also appears there.
 
-The start button uses the link `cybergiveaway://start`, which the tool registers on its first start (Windows: for the current user, no admin rights; Linux: `~/.local/share/applications`). macOS has no such link – use the OBS script there. The tool only runs once: a second start (double-click, start button, script) just brings the existing window to the front. `--tray` starts it in the tray.
+If something is missing, the dock says what: WebSocket server off, script not loaded or wrong password (then there is a field for the OBS WebSocket password). The tool only runs once: a second start just brings the existing window to the front. `--tray` starts it in the tray.
+
+Note: `obs-dock-start.html` contains the OBS WebSocket password so the button works without typing it. Don't share the file (like `config.json`).
+
+Tested with OBS 30: script and hotkey, start through the WebSocket server, autostart with OBS, wrong password, server off, script missing. The Linux build of OBS has no browser plugin, so the dock pages themselves were checked in Chromium.
 
 ### Chat dock in OBS
 
@@ -283,6 +288,7 @@ Starting only the overlay server without a window (for testing): `CyberGiveaway 
 
 | Version | Changes |
 |---|---|
+| 0.0.23 | Start button in the OBS dock through OBS itself: the OBS script registers a hotkey, the button triggers it through the OBS WebSocket server (the tool reads port and password from OBS); the `cybergiveaway://` link from 0.0.22 is removed again because OBS docks cannot open it |
 | 0.0.22 | Starting from OBS: start dock `obs-dock-start.html` with a “Start giveaway tool” button (switches to the dock by itself), start button in the dock when the tool was closed, OBS script `obs-cybergiveaway.lua` (starts the tool with OBS), link `cybergiveaway://`; the tool only runs once |
 | 0.0.21 | Edit settings on the Streambot server: *Services → Giveaway tool* |
 | 0.0.20 | Edit prizes on the streambot server: the prize list and EVE assets are shown there under *Dienste → EVE Online* (Services → EVE Online); new control commands `prizes`, `winners` and `loadassets`; a failed connection during the EVE sign-in is retried |

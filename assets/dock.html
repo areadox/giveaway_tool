@@ -22,8 +22,10 @@ button,input{font:inherit;color:inherit}
 .conn{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
 .conn::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--decker)}
 .conn.off::before{background:var(--glitch)}
-.startapp{display:block;margin:6px 0 2px;padding:10px;text-align:center;text-decoration:none;font-weight:700;border-radius:3px;background:var(--decker);color:#0e0b26;border:1px solid var(--decker)}
-.startapp[hidden]{display:none}
+.startapp{display:block;width:100%;margin:6px 0 2px;padding:10px;text-align:center;font:inherit;font-weight:700;border-radius:3px;background:var(--decker);color:#0e0b26;border:1px solid var(--decker);cursor:pointer}
+.startapp:disabled{opacity:.6;cursor:wait}
+.startapp[hidden],.startmsg[hidden]{display:none}
+.startmsg{font-size:12px;color:var(--glitch);margin:4px 0}
 .conn.off{color:var(--glitch)}
 
 .upbanner{margin:0 0 8px;padding:7px 10px;border:1px solid var(--gold);border-radius:3px;color:var(--gold);font-size:13px}
@@ -130,7 +132,8 @@ summary{cursor:pointer;padding:8px 10px;font-weight:600}
 </head>
 <body>
 <div id="conn" class="conn off">Verbinde …</div>
-<a id="startapp" class="startapp" href="cybergiveaway://start" target="_blank" hidden>▶ Giveaway-Tool starten</a>
+<button type="button" id="startapp" class="startapp" hidden>▶ Giveaway-Tool starten</button>
+<div id="startmsg" class="startmsg" hidden></div>
 
 <div id="upbanner" class="upbanner" hidden></div>
 <section id="status" class="status" aria-live="polite">
@@ -314,6 +317,7 @@ summary{cursor:pointer;padding:8px 10px;font-weight:600}
 <div id="joined" class="joined" hidden></div>
 <div id="log" class="log" aria-label="Protokoll"></div>
 
+<script src="/obs-start.js"></script>
 <script>
 // ---------- Sprache (Wörterbuch /i18n/en.json, Schlüssel = deutscher Text) ----------
 let DICT=null,LANG='de';
@@ -371,6 +375,7 @@ function render(){
   $('conn').textContent=online?T('Verbunden mit dem Giveaway-Tool'):T('Keine Verbindung – läuft das Giveaway-Tool?');
   // Tool beendet: direkt aus dem Dock wieder starten (Link cybergiveaway://)
   $('startapp').hidden=online||!everOnline;
+  if(online)$('startmsg').hidden=true;
   for(const id of ['toggle','breach','reset','auto'])$(id).disabled=!online||!s;
   const armed=performance.now()<armedUntil;
   $('reset').classList.toggle('armed',armed);$('reset').textContent=armed?T('Wirklich?'):'RESET';
@@ -600,6 +605,19 @@ $('sso_save').onclick=async()=>{
   ssoDirty=false;if(r.ok)msg('pzmsg',T('EVE-App gespeichert.'),true);else msg('pzmsg',r.error,false);};
 
 let retry=500;
+// Startknopf: Tool über OBS starten (OBS-Skript + WebSocket-Server von OBS)
+let OBSWS=null;
+fetch('/api/obsws',{cache:'no-store'}).then(r=>r.json()).then(v=>{OBSWS=v;}).catch(()=>{});
+const OBS_ERR={
+  noobs:'Der WebSocket-Server von OBS ist aus. In OBS: Werkzeuge → WebSocket-Server-Einstellungen → „WebSocket-Server aktivieren“ anhaken.',
+  auth:'OBS hat das WebSocket-Passwort abgelehnt. Das Tool liest es beim Start aus OBS – nach einer Änderung in OBS das Tool einmal von Hand starten.',
+  noscript:'Das OBS-Skript fehlt: Werkzeuge → Skripte → + → obs-cybergiveaway.lua (liegt neben CyberGiveaway).',
+  fail:'OBS konnte das Tool nicht starten.'};
+$('startapp').addEventListener('click',async()=>{
+  const b=$('startapp'),m=$('startmsg');b.disabled=true;m.hidden=true;
+  try{await cgObsStart((OBSWS&&OBSWS.port)||4455,OBSWS&&OBSWS.password);setTimeout(()=>{b.disabled=false;},15000);}
+  catch(e){b.disabled=false;m.textContent=T(OBS_ERR[e.message]||OBS_ERR.fail);m.hidden=false;}
+});
 let everOnline=false;setTimeout(()=>{everOnline=true;render();},3000);
 function connect(){
   const ws=new WebSocket(`ws://${location.host}/ws/dock`);

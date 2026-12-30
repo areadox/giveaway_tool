@@ -1128,7 +1128,7 @@ fn general_tab(ui: &mut egui::Ui, st: &mut Settings, engine: &Arc<Mutex<Engine>>
             ui.vertical(|ui| {
                 ui.label(
                     RichText::new(t!(
-                        "Start-Dock: in OBS ein Browser-Dock mit der Datei {dock} anlegen – es zeigt „Giveaway-Tool starten“, solange das Tool nicht läuft. Oder das Skript {lua} unter Werkzeuge → Skripte hinzufügen: startet das Tool mit OBS.",
+                        "Zuerst das Skript {lua} in OBS unter Werkzeuge → Skripte hinzufügen (startet das Tool mit OBS) und in OBS den WebSocket-Server aktivieren. Dann ein Browser-Dock mit der Datei {dock} anlegen – es zeigt „Giveaway-Tool starten“, solange das Tool nicht läuft.",
                         dock = crate::launcher::DOCK_FILE,
                         lua = crate::launcher::LUA_FILE
                     ))

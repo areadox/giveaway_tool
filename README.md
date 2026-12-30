@@ -6,7 +6,7 @@ Twitch-Giveaway-Tool für **Areadox Gaming** mit OBS-Overlay. Zuschauer treten p
 
 Rust-Neuimplementierung der früheren Python-Version (`CyberGiveaway.exe`). `config.json` und `giveaway.db` der alten Version können direkt weiterverwendet werden.
 
-Aktuelle Version: **0.0.22** (Releases: siehe [GitHub](https://github.com/areadox/giveaway_tool/releases))
+Aktuelle Version: **0.0.23** (Releases: siehe [GitHub](https://github.com/areadox/giveaway_tool/releases))
 
 ## Funktionen
 
@@ -122,12 +122,17 @@ Unter **Einstellungen** stehen alle Einstellungen des Programms zur Verfügung (
 
 ### Aus OBS starten
 
-Läuft OBS schon, das Giveaway-Tool aber nicht, zeigt das Dock unter `http://localhost:8766/dock` nur die Fehlerseite von OBS. Dafür gibt es zwei Wege (die Dateien legt das Tool beim Start neben die .exe; *Einstellungen → Allgemein → Start aus OBS* öffnet den Ordner und kopiert die Adresse):
+Läuft OBS schon, das Giveaway-Tool aber nicht, zeigt das Dock unter `http://localhost:8766/dock` nur die Fehlerseite von OBS. Das Tool legt beim Start zwei Dateien neben die .exe (*Einstellungen → Allgemein → Start aus OBS* öffnet den Ordner und kopiert die Dock-Adresse):
 
-- **Start-Dock:** Als URL des Browser-Docks statt `http://localhost:8766/dock` die Datei `obs-dock-start.html` eintragen, z. B. `file:///C:/Tools/CyberGiveaway/obs-dock-start.html`. Läuft das Tool nicht, zeigt das Dock **„▶ Giveaway-Tool starten“**; sobald das Tool läuft, wechselt es von selbst zum normalen Dock. Wird das Tool später beendet, erscheint der Knopf auch im normalen Dock.
-- **OBS-Skript:** In OBS unter **Werkzeuge → Skripte → +** die Datei `obs-cybergiveaway.lua` hinzufügen. Es startet das Tool zusammen mit OBS (abschaltbar, standardmäßig im Tray) und hat einen Knopf „Giveaway-Tool jetzt starten“.
+1. **OBS-Skript `obs-cybergiveaway.lua`:** in OBS unter **Werkzeuge → Skripte → +** hinzufügen. Es startet das Tool zusammen mit OBS (abschaltbar, standardmäßig im Tray), hat einen Knopf „Giveaway-Tool jetzt starten“ und meldet das Tastenkürzel *Cyber Giveaway starten* an.
+2. **WebSocket-Server von OBS einschalten:** **Werkzeuge → WebSocket-Server-Einstellungen → „WebSocket-Server aktivieren“**. Port und Passwort liest das Tool selbst aus OBS (neuere OBS-Versionen: `plugin_config/obs-websocket/config.json`, ältere: `global.ini`).
+3. **Start-Dock `obs-dock-start.html`:** als URL des Browser-Docks statt `http://localhost:8766/dock` die Datei eintragen, z. B. `file:///C:/Tools/CyberGiveaway/obs-dock-start.html`. Läuft das Tool nicht, zeigt das Dock **„▶ Giveaway-Tool starten“**. Der Knopf löst über den WebSocket-Server das Tastenkürzel aus, und das Skript startet das Tool. Sobald es läuft, wechselt das Dock von selbst zum normalen Dock. Wird das Tool später beendet, erscheint der Knopf auch dort.
 
-Der Startknopf nutzt den Link `cybergiveaway://start`, den das Tool beim ersten Start anmeldet (Windows: für den angemeldeten Benutzer, ohne Adminrechte; Linux: `~/.local/share/applications`). Unter macOS gibt es den Link nicht – dort das OBS-Skript nutzen. Das Tool läuft immer nur einmal: Ein zweiter Start (Doppelklick, Startknopf, Skript) holt nur das vorhandene Fenster nach vorne. `--tray` startet es im Tray.
+Fehlt etwas, sagt das Dock, was: WebSocket-Server aus, Skript nicht geladen oder Passwort falsch (dann gibt es ein Feld für das OBS-WebSocket-Passwort). Das Tool läuft immer nur einmal: Ein zweiter Start holt nur das vorhandene Fenster nach vorne. `--tray` startet es im Tray.
+
+Hinweis: In `obs-dock-start.html` steht das OBS-WebSocket-Passwort, damit der Knopf ohne Eingabe funktioniert. Die Datei nicht weitergeben (wie `config.json`).
+
+Getestet mit OBS 30: Skript und Tastenkürzel, Start über den WebSocket-Server, Autostart mit OBS, falsches Passwort, Server aus, Skript fehlt. Das Browser-Dock selbst gibt es in der Linux-Version von OBS ohne Browser-Plugin nicht; die Seiten wurden dafür in Chromium geprüft.
 
 ### Chat-Dock in OBS
 
@@ -281,6 +286,7 @@ Ohne Fenster nur den Overlay-Server starten (zum Testen): `CyberGiveaway --headl
 
 | Version | Änderungen |
 |---|---|
+| 0.0.23 | Startknopf im OBS-Dock über OBS selbst: das OBS-Skript meldet ein Tastenkürzel an, der Knopf löst es über den WebSocket-Server von OBS aus (Port und Passwort liest das Tool aus OBS); der Link `cybergiveaway://` aus 0.0.22 ist wieder entfernt, weil OBS-Docks ihn nicht öffnen |
 | 0.0.22 | Aus OBS starten: Start-Dock `obs-dock-start.html` mit Knopf „Giveaway-Tool starten“ (wechselt von selbst zum Dock), Startknopf im Dock, wenn das Tool beendet wurde, OBS-Skript `obs-cybergiveaway.lua` (startet das Tool mit OBS), Link `cybergiveaway://`; das Tool läuft nur noch einmal |
 | 0.0.21 | Einstellungen auf dem Streambot-Server bearbeiten: *Dienste → Giveaway-Tool* |
 | 0.0.20 | Preise auf dem Streambot-Server bearbeiten: Preisliste und EVE-Assets stehen dort unter *Dienste → EVE Online*; neue Steuerbefehle `prizes`, `winners` und `loadassets`; ein gescheiterter Verbindungsaufbau beim EVE-Login wird wiederholt |
