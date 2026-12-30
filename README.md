@@ -6,7 +6,7 @@ Twitch-Giveaway-Tool für **Areadox Gaming** mit OBS-Overlay. Zuschauer treten p
 
 Rust-Neuimplementierung der früheren Python-Version (`CyberGiveaway.exe`). `config.json` und `giveaway.db` der alten Version können direkt weiterverwendet werden.
 
-Aktuelle Version: **0.0.18** (Releases: siehe [GitHub](https://github.com/areadox/giveaway_tool/releases))
+Aktuelle Version: **0.0.22** (Releases: siehe [GitHub](https://github.com/areadox/giveaway_tool/releases))
 
 ## Funktionen
 
@@ -119,6 +119,15 @@ Die Anmeldung wird als Refresh-Token in `config.json` gespeichert (wie das Twitc
 In OBS unter **Docks → Benutzerdefinierte Browser-Docks** einen Namen (z. B. „Giveaway“) und die URL `http://localhost:8766/dock` eintragen. Das Dock zeigt Status, Countdown, Teilnehmer, Gewinner (mit EVE-Porträt) und das Protokoll. Es enthält die Knöpfe START / STOP & AUSLOSEN, BREACH und RESET (RESET verlangt einen zweiten Klick) und den Schalter für das Auto-Giveaway (wird in `config.json` gespeichert). Unter „Giveaway-Werte“ lassen sich Keyword, Dauer und Run-Dauer für den nächsten Start anpassen.
 
 Unter **Einstellungen** stehen alle Einstellungen des Programms zur Verfügung (Twitch, Giveaway, Auto-Giveaway, Chat-Texte, EVE, Port und Tray-Verhalten), unter **Preise** die Preisbeschreibung, die Preisliste (Reihenfolge, Menge, eigene Preise) sowie EVE-Anmeldung, Asset-Suche und „+ Preis“. Die EVE-Anmeldung öffnet sich im normalen Browser. OAuth-Token und Blizzard-Secret zeigt das Dock nie an; dort eingetragen werden sie nur, wenn ein neuer Wert eingegeben wird. Die Datenbank-Zuordnungen und der Verlauf bleiben im Programmfenster.
+
+### Aus OBS starten
+
+Läuft OBS schon, das Giveaway-Tool aber nicht, zeigt das Dock unter `http://localhost:8766/dock` nur die Fehlerseite von OBS. Dafür gibt es zwei Wege (die Dateien legt das Tool beim Start neben die .exe; *Einstellungen → Allgemein → Start aus OBS* öffnet den Ordner und kopiert die Adresse):
+
+- **Start-Dock:** Als URL des Browser-Docks statt `http://localhost:8766/dock` die Datei `obs-dock-start.html` eintragen, z. B. `file:///C:/Tools/CyberGiveaway/obs-dock-start.html`. Läuft das Tool nicht, zeigt das Dock **„▶ Giveaway-Tool starten“**; sobald das Tool läuft, wechselt es von selbst zum normalen Dock. Wird das Tool später beendet, erscheint der Knopf auch im normalen Dock.
+- **OBS-Skript:** In OBS unter **Werkzeuge → Skripte → +** die Datei `obs-cybergiveaway.lua` hinzufügen. Es startet das Tool zusammen mit OBS (abschaltbar, standardmäßig im Tray) und hat einen Knopf „Giveaway-Tool jetzt starten“.
+
+Der Startknopf nutzt den Link `cybergiveaway://start`, den das Tool beim ersten Start anmeldet (Windows: für den angemeldeten Benutzer, ohne Adminrechte; Linux: `~/.local/share/applications`). Unter macOS gibt es den Link nicht – dort das OBS-Skript nutzen. Das Tool läuft immer nur einmal: Ein zweiter Start (Doppelklick, Startknopf, Skript) holt nur das vorhandene Fenster nach vorne. `--tray` startet es im Tray.
 
 ### Chat-Dock in OBS
 
@@ -272,6 +281,7 @@ Ohne Fenster nur den Overlay-Server starten (zum Testen): `CyberGiveaway --headl
 
 | Version | Änderungen |
 |---|---|
+| 0.0.22 | Aus OBS starten: Start-Dock `obs-dock-start.html` mit Knopf „Giveaway-Tool starten“ (wechselt von selbst zum Dock), Startknopf im Dock, wenn das Tool beendet wurde, OBS-Skript `obs-cybergiveaway.lua` (startet das Tool mit OBS), Link `cybergiveaway://`; das Tool läuft nur noch einmal |
 | 0.0.21 | Einstellungen auf dem Streambot-Server bearbeiten: *Dienste → Giveaway-Tool* |
 | 0.0.20 | Preise auf dem Streambot-Server bearbeiten: Preisliste und EVE-Assets stehen dort unter *Dienste → EVE Online*; neue Steuerbefehle `prizes`, `winners` und `loadassets`; ein gescheiterter Verbindungsaufbau beim EVE-Login wird wiederholt |
 | 0.0.19 | EVE-Dienst des Streambot-Servers: Ist das Tool verbunden, kommen die EVE-Piloten von dort und die eigenen EVE-Einstellungen sind ausgeblendet; das Tool meldet sich im Server unter *Dienste → Meine Tools* |

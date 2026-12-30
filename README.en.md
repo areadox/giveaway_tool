@@ -122,6 +122,15 @@ In OBS, under **Docks → Custom Browser Docks**, enter a name (e.g. "Giveaway")
 
 **Settings** offers all the program's settings (Twitch, giveaway, auto giveaway, chat texts, EVE, port and tray behaviour), **Prizes** the prize description, the prize list (order, quantity, custom prizes) as well as EVE login, asset search and "+ Prize". The EVE login opens in the normal browser. The dock never shows the OAuth token and Blizzard secret; they are only changed there if you enter a new value. The database links and the history stay in the program window.
 
+### Starting from OBS
+
+If OBS is already running but the giveaway tool isn't, the dock at `http://localhost:8766/dock` only shows OBS's error page. There are two ways around that (the tool puts the files next to the .exe on start; *Settings → General → Start from OBS* opens the folder and copies the address):
+
+- **Start dock:** use the file `obs-dock-start.html` as the browser dock URL instead of `http://localhost:8766/dock`, e.g. `file:///C:/Tools/CyberGiveaway/obs-dock-start.html`. While the tool isn't running the dock shows **“▶ Start giveaway tool”**; as soon as the tool runs it switches to the normal dock by itself. If the tool is closed later, the button also appears in the normal dock.
+- **OBS script:** in OBS add `obs-cybergiveaway.lua` under **Tools → Scripts → +**. It starts the tool together with OBS (can be turned off, in the tray by default) and has a “Start giveaway tool now” button.
+
+The start button uses the link `cybergiveaway://start`, which the tool registers on its first start (Windows: for the current user, no admin rights; Linux: `~/.local/share/applications`). macOS has no such link – use the OBS script there. The tool only runs once: a second start (double-click, start button, script) just brings the existing window to the front. `--tray` starts it in the tray.
+
 ### Chat dock in OBS
 
 A second browser dock with the URL `http://localhost:8766/chat` (e.g. "Chat") shows Twitch chat live – with badges (streamer, mod, VIP, sub), name colours and emotes; messages that mention you are marked, and those deleted by moderators disappear. Clicking a name puts `@Name` into the input field.
@@ -274,6 +283,7 @@ Starting only the overlay server without a window (for testing): `CyberGiveaway 
 
 | Version | Changes |
 |---|---|
+| 0.0.22 | Starting from OBS: start dock `obs-dock-start.html` with a “Start giveaway tool” button (switches to the dock by itself), start button in the dock when the tool was closed, OBS script `obs-cybergiveaway.lua` (starts the tool with OBS), link `cybergiveaway://`; the tool only runs once |
 | 0.0.21 | Edit settings on the Streambot server: *Services → Giveaway tool* |
 | 0.0.20 | Edit prizes on the streambot server: the prize list and EVE assets are shown there under *Dienste → EVE Online* (Services → EVE Online); new control commands `prizes`, `winners` and `loadassets`; a failed connection during the EVE sign-in is retried |
 | 0.0.19 | EVE service of the streambot server: while the tool is connected, the EVE pilots come from there and the tool's own EVE settings are hidden; the tool shows up in the server under *Dienste → Meine Tools* (Services → My tools) |

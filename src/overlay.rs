@@ -90,6 +90,8 @@ impl OverlayServer {
                         .route("/timer", get(timer))
                         .route("/api/theme", get(theme_info))
                         .route("/i18n/en.json", get(i18n_en))
+                        .route("/api/hello", get(hello))
+                        .route("/api/show", axum::routing::post(show_window))
                         .route("/theme/{file}", get(theme_css))
                         .route("/ws", get(ws_handler))
                         .route("/api/demo", get(demo))
@@ -206,6 +208,23 @@ async fn theme_info(
 }
 
 /// Wörterbuch Deutsch → Englisch für das Dock.
+/// Erkennung „läuft schon“ (zweiter Start, Start-Dock in OBS)
+async fn hello() -> impl IntoResponse {
+    (
+        [("Cache-Control", "no-store"), ("Access-Control-Allow-Origin", "*")],
+        Json(serde_json::json!({"app": "CyberGiveaway", "version": env!("CARGO_PKG_VERSION")})),
+    )
+}
+
+/// Fenster nach vorne holen – nur vom selben PC
+async fn show_window(ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Response {
+    if !addr.ip().is_loopback() {
+        return (StatusCode::FORBIDDEN, forbidden()).into_response();
+    }
+    crate::launcher::show_window();
+    StatusCode::NO_CONTENT.into_response()
+}
+
 async fn i18n_en() -> impl IntoResponse {
     (
         [("Content-Type", "application/json; charset=utf-8"), ("Cache-Control", "no-store")],

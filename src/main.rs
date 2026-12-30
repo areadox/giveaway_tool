@@ -6,6 +6,7 @@
 #[macro_use]
 mod i18n;
 mod chat;
+mod launcher;
 mod config;
 mod db;
 mod engine;
@@ -71,6 +72,13 @@ fn main() {
             std::thread::sleep(std::time::Duration::from_secs(3600));
         }
     }
+
+    // Nur eine Instanz: läuft das Tool schon, dort das Fenster zeigen und beenden
+    // (z. B. Doppelklick, Knopf im OBS-Dock oder das OBS-Skript).
+    if launcher::already_running(cfg.web_port, !launcher::tray_arg()) {
+        return;
+    }
+    launcher::setup(config::app_dir(), cfg.web_port, i18n::is_en());
 
     let engine = Arc::new(Mutex::new(engine::Engine::new(cfg, db)));
     engine::spawn(engine.clone());

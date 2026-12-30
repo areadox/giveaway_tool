@@ -22,6 +22,8 @@ button,input{font:inherit;color:inherit}
 .conn{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
 .conn::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--decker)}
 .conn.off::before{background:var(--glitch)}
+.startapp{display:block;margin:6px 0 2px;padding:10px;text-align:center;text-decoration:none;font-weight:700;border-radius:3px;background:var(--decker);color:#0e0b26;border:1px solid var(--decker)}
+.startapp[hidden]{display:none}
 .conn.off{color:var(--glitch)}
 
 .upbanner{margin:0 0 8px;padding:7px 10px;border:1px solid var(--gold);border-radius:3px;color:var(--gold);font-size:13px}
@@ -128,6 +130,7 @@ summary{cursor:pointer;padding:8px 10px;font-weight:600}
 </head>
 <body>
 <div id="conn" class="conn off">Verbinde …</div>
+<a id="startapp" class="startapp" href="cybergiveaway://start" target="_blank" hidden>▶ Giveaway-Tool starten</a>
 
 <div id="upbanner" class="upbanner" hidden></div>
 <section id="status" class="status" aria-live="polite">
@@ -366,6 +369,8 @@ function render(){
   const s=S;
   $('conn').className='conn'+(online?'':' off');
   $('conn').textContent=online?T('Verbunden mit dem Giveaway-Tool'):T('Keine Verbindung – läuft das Giveaway-Tool?');
+  // Tool beendet: direkt aus dem Dock wieder starten (Link cybergiveaway://)
+  $('startapp').hidden=online||!everOnline;
   for(const id of ['toggle','breach','reset','auto'])$(id).disabled=!online||!s;
   const armed=performance.now()<armedUntil;
   $('reset').classList.toggle('armed',armed);$('reset').textContent=armed?T('Wirklich?'):'RESET';
@@ -595,6 +600,7 @@ $('sso_save').onclick=async()=>{
   ssoDirty=false;if(r.ok)msg('pzmsg',T('EVE-App gespeichert.'),true);else msg('pzmsg',r.error,false);};
 
 let retry=500;
+let everOnline=false;setTimeout(()=>{everOnline=true;render();},3000);
 function connect(){
   const ws=new WebSocket(`ws://${location.host}/ws/dock`);
   ws.onopen=()=>{online=true;retry=500;render();};

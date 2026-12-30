@@ -142,9 +142,24 @@ impl GuiApp {
                 e.cfg.needs_setup(),
             )
         };
-        let start_hidden =
-            !needs_setup && engine.lock().map(|e| e.cfg.start_in_tray).unwrap_or(false);
+        let start_hidden = !needs_setup
+            && (crate::launcher::tray_arg()
+                || engine.lock().map(|e| e.cfg.start_in_tray).unwrap_or(false));
         let hwnd = Arc::new(std::sync::atomic::AtomicIsize::new(0));
+        {
+            // Zweiter Start (z. B. aus dem OBS-Dock) holt dieses Fenster nach vorne
+            let (h, c) = (hwnd.clone(), cc.egui_ctx.clone());
+            crate::launcher::set_show_handler(Box::new(move || {
+                #[cfg(windows)]
+                crate::tray::show_window(h.load(std::sync::atomic::Ordering::Relaxed));
+                #[cfg(not(windows))]
+                let _ = &h;
+                c.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                c.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                c.send_viewport_cmd(egui::ViewportCommand::Focus);
+                c.request_repaint();
+            }));
+        }
         #[cfg(windows)]
         let tray = {
             use std::sync::atomic::Ordering;
@@ -1109,6 +1124,31 @@ fn general_tab(ui: &mut egui::Ui, st: &mut Settings, engine: &Arc<Mutex<Engine>>
             theme_row(ui, st, engine);
             update_row(ui, st, engine);
             let d = &mut st.draft;
+            ui.label(RichText::new(t!("Start aus OBS")).color(CYAN));
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new(t!(
+                        "Start-Dock: in OBS ein Browser-Dock mit der Datei {dock} anlegen – es zeigt „Giveaway-Tool starten“, solange das Tool nicht läuft. Oder das Skript {lua} unter Werkzeuge → Skripte hinzufügen: startet das Tool mit OBS.",
+                        dock = crate::launcher::DOCK_FILE,
+                        lua = crate::launcher::LUA_FILE
+                    ))
+                    .color(DIM)
+                    .size(11.0),
+                );
+                ui.horizontal(|ui| {
+                    if ui.small_button(t!("Ordner öffnen")).clicked() {
+                        let _ = open::that(crate::config::app_dir());
+                    }
+                    let url = format!(
+                        "file:///{}",
+                        crate::config::app_dir().join(crate::launcher::DOCK_FILE).display().to_string().replace('\\', "/").trim_start_matches('/')
+                    );
+                    if ui.small_button(t!("Dock-Adresse kopieren")).on_hover_text(&url).clicked() {
+                        ui.ctx().copy_text(url);
+                    }
+                });
+            });
+            ui.end_row();
             ui.label(RichText::new(t!("Programmstart")).color(CYAN));
             ui.checkbox(&mut d.start_in_tray, t!("nur im Tray starten (Linux: minimiert)"));
             ui.end_row();
